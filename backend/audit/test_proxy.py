@@ -86,22 +86,32 @@ def test_slow_lookup_is_bounded_and_shared(monkeypatch, settings):
 
 
 def test_online_geoip_resolves_public_ip_and_caches(monkeypatch, settings):
+    import json
+
     settings.AUDIT_ONLINE_GEOIP_ENABLED = True
     settings.AUDIT_GEOIP_DATABASE = ""
     events._geo_cache.clear()
     calls = []
 
     class FakeResp:
-        ok = True
-        apparent_encoding = "utf-8"
-        encoding = "utf-8"
+        def __init__(self, payload, encoding="gb18030"):
+            self.ok = True
+            self.content = json.dumps(payload, ensure_ascii=False).encode(encoding)
+            self._payload = payload
 
         def json(self):
-            return {"pro": "湖北省", "city": "武汉市", "addr": "湖北省武汉市 电信"}
+            return self._payload
 
     def fake_get(url, **kwargs):
         calls.append(url)
-        return FakeResp()
+        if "pconline" in url:
+            if kwargs.get("params", {}).get("ip") == "212.102.44.167":
+                return FakeResp({"pro": "", "city": "", "addr": "德国"})
+            return FakeResp({"pro": "湖北省", "city": "武汉市", "addr": "湖北省武汉市 电信"})
+        return FakeResp(
+            {"status": "success", "country": "德国", "regionName": "黑森州", "city": "法兰克福", "isp": "CDN77"},
+            encoding="utf-8",
+        )
 
     monkeypatch.setattr(events.requests, "get", fake_get)
     public_ip = ip_address("119.96.10.20")
@@ -109,6 +119,9 @@ def test_online_geoip_resolves_public_ip_and_caches(monkeypatch, settings):
     # 第二次命中内存缓存，不重复请求外网
     assert events.location(public_ip) == "湖北省武汉市 电信"
     assert len(calls) == 1
+    # 海外 IP 走 UTF-8 备用接口，避免 GBK 短词猜测乱码
+    assert events.location(ip_address("212.102.44.167")) == "德国 · 黑森州 · 法兰克福（CDN77）"
     # 内网地址绝不请求公网接口
+    before = len(calls)
     assert events.location(ip_address("192.168.1.5")) == "内网"
-    assert len(calls) == 1
+    assert len(calls) == before

@@ -236,10 +236,9 @@ else
   step "[3/5] 跳过镜像构建 (--no-build)"
 fi
 
-# ── 4. 数据库迁移与静态资源 ──
-step "[4/5] 执行数据库迁移与静态文件收集"
+# ── 4. 数据库迁移 ──
+step "[4/5] 执行数据库迁移"
 compose run --rm api python backend/manage.py migrate --noinput
-compose run --rm api python backend/manage.py collectstatic --noinput 2>&1 | tail -3 || true
 echo "  ✓ 数据库迁移完成"
 
 # ── 5. 重启服务并健康检查 ──

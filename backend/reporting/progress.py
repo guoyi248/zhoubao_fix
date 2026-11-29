@@ -201,9 +201,9 @@ def save_progress_cell(request):
     for _ in range(2):
         try:
             with transaction.atomic():
+                # 不可与可空外键 updated_by 的 select_related 混用：PostgreSQL 禁止对 LEFT OUTER JOIN 使用 FOR UPDATE
                 entry = (
                     ProgressEntry.objects.select_for_update()
-                    .select_related("updated_by")
                     .filter(member=member, reporting_period=period)
                     .first()
                 )

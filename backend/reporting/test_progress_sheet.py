@@ -96,23 +96,28 @@ class TestMemberProgressSheet:
         assert body["ai_summaries"][ai_key]["submitted"] is True
         assert body["ai_summaries"][ai_key]["summary"] == "本周完成了核心实验验证与数据整理。"
 
-    def test_autosave_cell_and_optimistic_lock(self, admin_user, member_user):
+    def test_autosave_cell_and_optimistic_lock(self, admin_user, member_user, django_assert_num_queries):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
         period = current_period()
         client = Client()
         client.force_login(admin_user)
 
-        # 初次保存
-        first = client.put(
-            "/api/v1/admin/reports/progress/cell",
-            {
-                "member_id": admin_user.pk,
-                "period_id": str(period.pk),
-                "content": "完成验证码防御与成员进度表开发",
-                "expected_version": 0,
-            },
-            content_type="application/json",
-        )
+        # 初次保存（验证行锁查询不含 LEFT OUTER JOIN，避免 PostgreSQL FOR UPDATE 报错）
+        with CaptureQueriesContext(connection) as queries:
+            first = client.put(
+                "/api/v1/admin/reports/progress/cell",
+                {
+                    "member_id": admin_user.pk,
+                    "period_id": str(period.pk),
+                    "content": "完成验证码防御与成员进度表开发",
+                    "expected_version": 0,
+                },
+                content_type="application/json",
+            )
         assert first.status_code == 200
+        assert not any("OUTER JOIN" in q["sql"].upper() and "member_progress_entries" in q["sql"] for q in queries)
         assert first.json()["version"] == 1
         assert ProgressEntry.objects.filter(member=admin_user, reporting_period=period).exists()
 

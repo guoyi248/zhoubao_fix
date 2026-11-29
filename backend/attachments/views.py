@@ -186,41 +186,129 @@ def get_preview_content(request, attachment_id):
     return response
 
 
+_PDF_CACHE_LOCK = None
+_PDF_BYTES_CACHE = None
+_PDF_CACHE_MAX_ITEMS = 8
+_PDF_CACHE_MAX_BYTES = 40 * 1024 * 1024
+
+
+def _load_pdf_bytes_cached(source: tuple[str, str], pdf_digest: str) -> bytes:
+    """进程内 LRU 缓存源 PDF 字节，避免单份多页 PDF 渲染时反复从 MinIO 下载。"""
+    from collections import OrderedDict
+    from threading import Lock
+
+    global _PDF_CACHE_LOCK, _PDF_BYTES_CACHE
+    if _PDF_CACHE_LOCK is None:
+        _PDF_CACHE_LOCK = Lock()
+        _PDF_BYTES_CACHE = OrderedDict()
+
+    cache_key = (source, pdf_digest)
+    with _PDF_CACHE_LOCK:
+        cached = _PDF_BYTES_CACHE.get(cache_key)
+        if cached is not None:
+            _PDF_BYTES_CACHE.move_to_end(cache_key)
+            return cached
+
+    raw = storage.download_to_bytes(*source)
+    if len(raw) <= _PDF_CACHE_MAX_BYTES:
+        with _PDF_CACHE_LOCK:
+            _PDF_BYTES_CACHE[cache_key] = raw
+            _PDF_BYTES_CACHE.move_to_end(cache_key)
+            total = sum(len(v) for v in _PDF_BYTES_CACHE.values())
+            while len(_PDF_BYTES_CACHE) > _PDF_CACHE_MAX_ITEMS or total > _PDF_CACHE_MAX_BYTES:
+                _, evicted = _PDF_BYTES_CACHE.popitem(last=False)
+                total -= len(evicted)
+    return raw
+
+
 @api_view(["GET"])
 def presentation_page(request, attachment_id, page):
-    """按需渲染组会投影页，在内嵌浏览器和手机上保留 PDF 原排版。"""
+    """按需渲染组会投影页（对象存储持久化缓存 + WebP 轻量输出 + 浏览器短时强缓存）。"""
     import fitz
+    import io
+    import json
     from hashlib import sha256
+    from PIL import Image
 
     attachment = _get_authorized_attachment(request, attachment_id)
     source = attachment.pdf_source
     if not source:
         return Response({"message": "这份附件没有可展示的预览"}, status=404)
     pdf_digest = attachment.source_sha256 if is_pdf(attachment.detected_mime) else attachment.ready_preview.output_sha256
-    fingerprint = f"present-v2:{source}:{pdf_digest}:{page}"
+    req_fmt = (request.query_params.get("format") or "").lower()
+    use_webp = req_fmt == "webp" or (req_fmt != "png" and "image/webp" in request.META.get("HTTP_ACCEPT", ""))
+    ext = "webp" if use_webp else "png"
+    content_type = "image/webp" if use_webp else "image/png"
+
+    fingerprint = f"present-v3:{source}:{pdf_digest}:{page}:{ext}"
     etag = quote_etag(sha256(fingerprint.encode()).hexdigest())
     response = get_conditional_response(request, etag=etag)
     if response is None:
-        try:
-            with fitz.open(stream=storage.download_to_bytes(*source), filetype="pdf") as document:
-                if document.needs_pass:
-                    return Response({"message": "PDF 需要密码，请打开原文件查看"}, status=422)
-                if not 1 <= page <= document.page_count:
-                    return Response({"message": "页码不存在"}, status=404)
-                sheet = document[page - 1]
-                scale = min(1800 / max(sheet.rect.width, 1), 2400 / max(sheet.rect.height, 1))
-                pixmap = sheet.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
-                response = HttpResponse(pixmap.tobytes("png"), content_type="image/png")
-                response["X-Page-Count"] = document.page_count
-                response["X-Page-Width"] = pixmap.width
-                response["X-Page-Height"] = pixmap.height
-        except FileNotFoundError:
-            return Response({"message": "未找到周报附件"}, status=404)
-        except (fitz.FileDataError, RuntimeError, ValueError):
-            return Response({"message": "该 PDF 无法渲染，请打开原文件查看"}, status=422)
+        img_key = f"presentation-pages/{pdf_digest}/p{page}.{ext}"
+        meta_key = f"presentation-pages/{pdf_digest}/p{page}.json"
+        cached_img = None
+        cached_meta = None
+        if pdf_digest:
+            try:
+                cached_img = storage.download_to_bytes(settings.S3_BUCKET_PREVIEWS, img_key)
+                cached_meta = json.loads(storage.download_to_bytes(settings.S3_BUCKET_PREVIEWS, meta_key).decode("utf-8"))
+            except Exception:
+                cached_img = None
+                cached_meta = None
+
+        if cached_img is not None and isinstance(cached_meta, dict):
+            response = HttpResponse(cached_img, content_type=content_type)
+            response["X-Page-Count"] = cached_meta["count"]
+            response["X-Page-Width"] = cached_meta["width"]
+            response["X-Page-Height"] = cached_meta["height"]
+        else:
+            try:
+                pdf_bytes = _load_pdf_bytes_cached(source, pdf_digest)
+                with fitz.open(stream=pdf_bytes, filetype="pdf") as document:
+                    if document.needs_pass:
+                        return Response({"message": "PDF 需要密码，请打开原文件查看"}, status=422)
+                    if not 1 <= page <= document.page_count:
+                        return Response({"message": "页码不存在"}, status=404)
+                    sheet = document[page - 1]
+                    scale = min(1800 / max(sheet.rect.width, 1), 2400 / max(sheet.rect.height, 1))
+                    pixmap = sheet.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
+                    if use_webp:
+                        pil_img = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+                        buf = io.BytesIO()
+                        pil_img.save(buf, format="WEBP", quality=85, method=4)
+                        img_bytes = buf.getvalue()
+                    else:
+                        img_bytes = pixmap.tobytes("png")
+                    meta = {"count": document.page_count, "width": pixmap.width, "height": pixmap.height}
+                    if pdf_digest:
+                        try:
+                            storage.client.put_object(
+                                Bucket=settings.S3_BUCKET_PREVIEWS,
+                                Key=img_key,
+                                Body=img_bytes,
+                                ContentType=content_type,
+                            )
+                            storage.client.put_object(
+                                Bucket=settings.S3_BUCKET_PREVIEWS,
+                                Key=meta_key,
+                                Body=json.dumps(meta).encode("utf-8"),
+                                ContentType="application/json",
+                            )
+                        except Exception:
+                            import logging
+                            logging.getLogger(__name__).warning(
+                                "Failed to cache presentation page %s for %s", page, attachment_id)
+                    response = HttpResponse(img_bytes, content_type=content_type)
+                    response["X-Page-Count"] = meta["count"]
+                    response["X-Page-Width"] = meta["width"]
+                    response["X-Page-Height"] = meta["height"]
+            except FileNotFoundError:
+                return Response({"message": "未找到周报附件"}, status=404)
+            except (fitz.FileDataError, RuntimeError, ValueError):
+                return Response({"message": "该 PDF 无法渲染，请打开原文件查看"}, status=422)
     response["ETag"] = etag
-    response["Cache-Control"] = "private, no-cache"
-    patch_vary_headers(response, ["Cookie"])
+    response["Cache-Control"] = "private, max-age=300"
+    patch_vary_headers(response, ["Cookie", "Accept"])
     return response
 
 

@@ -295,6 +295,7 @@ async function saveCell(key: string) {
       } else {
         cellStates[key] = "error";
         cellErrors[key] = e.response?.data?.message || e.message || "保存失败";
+        ElMessage.error(cellErrors[key]);
       }
     } finally {
       inFlightSaves.delete(key);
@@ -356,15 +357,21 @@ async function fillCurrentWeekAiBlanks() {
   }
 
   batchFilling.value = true;
+  let savedCount = 0;
   try {
     for (const member of targets) {
       const key = cellKey(member.id, current.id);
       cellDrafts[key] = aiSummaries.value[key].summary.trim();
       cellStates[key] = "dirty";
       await saveCell(key);
+      if ((cellStates[key] as CellSaveState) === "saved") savedCount++;
     }
     resizeAllTextareas();
-    ElMessage.success(`已为 ${targets.length} 名成员填入第 ${current.iso_week} 周 AI 总结`);
+    if (savedCount === targets.length) {
+      ElMessage.success(`已为 ${savedCount} 名成员填入第 ${current.iso_week} 周 AI 总结`);
+    } else if (savedCount > 0) {
+      ElMessage.warning(`已保存 ${savedCount}/${targets.length} 格，其余单元格请点击重试`);
+    }
   } finally {
     batchFilling.value = false;
   }

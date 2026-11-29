@@ -6,7 +6,7 @@ import { ElMessage } from "element-plus";
 import api from "@/utils/api";
 import { enterPresentationFullscreen, exitPresentationFullscreen } from "@/utils/presentation";
 import type { Overview } from "@/utils/week";
-import PresentationDocument from "@/components/report/PresentationDocument.vue";
+import PresentationDocument, { prefetchPresentationFirstPage } from "@/components/report/PresentationDocument.vue";
 
 interface Original {
   attachmentId: string | null;
@@ -80,16 +80,39 @@ watch(() => [route.name, route.params.id, route.query.period, route.query.revisi
   }
 }, { immediate: true });
 
+async function prefetchNeighbor(index: number) {
+  const neighbor = roster.value[index];
+  if (!neighbor) return;
+  try {
+    if (!neighbor.original) {
+      const { data } = await api.get("/admin/reports/" + neighbor.reportId + "/revisions/" + neighbor.revisionId);
+      neighbor.original = { attachmentId: data.confirmed_pdf_attachment_id, content: data.structured_content_json };
+    }
+    if (neighbor.original?.attachmentId) {
+      void prefetchPresentationFirstPage(neighbor.original.attachmentId);
+    }
+  } catch {
+    // 预取失败不影响当前展示
+  }
+}
+
 watch(() => [current.value, retrySource.value] as const, async ([entry], _, cleanup) => {
   const request = new AbortController();
   cleanup(() => request.abort());
   sourceError.value = "";
-  if (!entry || entry.original) return;
-  try {
-    const { data } = await api.get("/admin/reports/" + entry.reportId + "/revisions/" + entry.revisionId, { signal: request.signal });
-    if (!request.signal.aborted) entry.original = { attachmentId: data.confirmed_pdf_attachment_id, content: data.structured_content_json };
-  } catch (e: any) {
-    if (!request.signal.aborted) sourceError.value = e.message || "周报原文加载失败";
+  if (!entry) return;
+  if (!entry.original) {
+    try {
+      const { data } = await api.get("/admin/reports/" + entry.reportId + "/revisions/" + entry.revisionId, { signal: request.signal });
+      if (!request.signal.aborted) entry.original = { attachmentId: data.confirmed_pdf_attachment_id, content: data.structured_content_json };
+    } catch (e: any) {
+      if (!request.signal.aborted) sourceError.value = e.message || "周报原文加载失败";
+      return;
+    }
+  }
+  if (!request.signal.aborted) {
+    // 后台静默预加载下一位成员的周报元数据与首页，切换时秒开
+    void prefetchNeighbor(selected.value + 1);
   }
 }, { immediate: true, flush: "post" });
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { ref } from "vue";
+import api from "@/utils/api";
 
 // All report readers in this workspace use the same relative scale.
 const storageKey = "weekly-report.reader-scale";
@@ -13,11 +14,48 @@ function savedScale() {
   return 1;
 }
 const scale = ref(savedScale());
+
+interface CachedFirstPage {
+  url: string;
+  count: number;
+  width: number;
+  height: number;
+}
+// 组会来回切换成员时直接命中首页缓存，避免重复请求与闪烁
+const firstPageCache = new Map<string, CachedFirstPage>();
+const maxCachedDocs = 12;
+
+export async function prefetchPresentationFirstPage(attachmentId: string | null) {
+  if (!attachmentId || firstPageCache.has(attachmentId)) return;
+  try {
+    const { data, headers } = await api.get<Blob>(`/attachments/${attachmentId}/presentation-pages/1?format=webp`, {
+      responseType: "blob",
+    });
+    const count = Number(headers["x-page-count"]);
+    if (!Number.isInteger(count) || count < 1 || !data.type.startsWith("image/")) return;
+    if (firstPageCache.has(attachmentId)) return;
+    const entry: CachedFirstPage = {
+      url: URL.createObjectURL(data),
+      count,
+      width: Number(headers["x-page-width"]) || 1,
+      height: Number(headers["x-page-height"]) || 1,
+    };
+    firstPageCache.set(attachmentId, entry);
+    if (firstPageCache.size > maxCachedDocs) {
+      const oldestKey = firstPageCache.keys().next().value;
+      if (oldestKey) {
+        URL.revokeObjectURL(firstPageCache.get(oldestKey)!.url);
+        firstPageCache.delete(oldestKey);
+      }
+    }
+  } catch {
+    // 预加载失败静默忽略，切到该成员时按正常流程加载
+  }
+}
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, watch } from "vue";
-import api from "@/utils/api";
+import { computed, nextTick, watch } from "vue";
 import ReportContent from "./ReportContent.vue";
 
 const props = defineProps<{
@@ -76,35 +114,60 @@ watch(viewport, (reader, _, cleanup) => {
   cleanup(() => reader.removeEventListener("wheel", zoomWithWheel));
 }, { flush: "post" });
 function pagePath(page: number) {
-  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page;
-}
-function resetFirstPage() {
-  if (firstPage.value) URL.revokeObjectURL(firstPage.value);
-  firstPage.value = "";
+  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page + "?format=webp";
 }
 watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
   const request = new AbortController();
   cleanup(() => request.abort());
-  resetFirstPage();
+  firstPage.value = "";
   pageCount.value = 0;
   visible.value = 0;
   pageAspects.value = {};
   viewport.value?.scrollTo(0, 0);
   failedPages.value = [];
   failed.value = false;
-  loading.value = !!id;
-  if (!id) return;
+  if (!id) {
+    loading.value = false;
+    return;
+  }
+  const cached = retry.value === 0 ? firstPageCache.get(id) : undefined;
+  if (cached) {
+    pageCount.value = cached.count;
+    width.value = cached.width;
+    height.value = cached.height;
+    visible.value = Math.min(cached.count, 5);
+    firstPage.value = cached.url;
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
   async function load() {
     try {
       const {data, headers} = await api.get<Blob>(pagePath(1), { responseType: "blob", signal: request.signal });
       if (request.signal.aborted) return;
       const count = Number(headers["x-page-count"]);
       if (!Number.isInteger(count) || count < 1 || !data.type.startsWith("image/")) throw Error();
-      pageCount.value = count;
-      width.value = Number(headers["x-page-width"]) || 1;
-      height.value = Number(headers["x-page-height"]) || 1;
-      visible.value = Math.min(count, 6);
-      firstPage.value = URL.createObjectURL(data);
+      const entry: CachedFirstPage = {
+        url: URL.createObjectURL(data),
+        count,
+        width: Number(headers["x-page-width"]) || 1,
+        height: Number(headers["x-page-height"]) || 1,
+      };
+      const prev = firstPageCache.get(id!);
+      if (prev) URL.revokeObjectURL(prev.url);
+      firstPageCache.set(id!, entry);
+      if (firstPageCache.size > maxCachedDocs) {
+        const oldestKey = firstPageCache.keys().next().value;
+        if (oldestKey && oldestKey !== id) {
+          URL.revokeObjectURL(firstPageCache.get(oldestKey)!.url);
+          firstPageCache.delete(oldestKey);
+        }
+      }
+      pageCount.value = entry.count;
+      width.value = entry.width;
+      height.value = entry.height;
+      visible.value = Math.min(entry.count, 5);
+      firstPage.value = entry.url;
     } catch {
       if (!request.signal.aborted) failed.value = true;
     } finally {
@@ -118,11 +181,10 @@ watch(tail, (element, _, cleanup) => {
   if (!element) return;
   const observer = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) visible.value = Math.min(pageCount.value, visible.value + 6);
-  }, { root: viewport.value, rootMargin: "600px" });
+  }, { root: viewport.value, rootMargin: "1800px" });
   observer.observe(element);
   cleanup(() => observer.disconnect());
 }, { flush: "post" });
-onUnmounted(resetFirstPage);
 </script>
 
 <template>

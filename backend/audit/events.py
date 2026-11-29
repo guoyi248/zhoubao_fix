@@ -3,6 +3,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
+import json
 import logging
 import socket
 from threading import Lock
@@ -130,26 +131,28 @@ def _online_city(address) -> str:
     timeout = max(0.3, float(getattr(settings, "AUDIT_ONLINE_GEOIP_TIMEOUT", 1.5)))
     resolved = ""
 
-    # 1. 优先国内节点（支持精确到省/市/运营商）
+    # 1. 优先国内节点（pconline 固定返回 GB18030 编码，严禁依赖 apparent_encoding 猜测以免乱码）
+    pconline_fallback = ""
     try:
         resp = requests.get(
             "https://whois.pconline.com.cn/ipJson.jsp",
             params={"ip": ip_text, "json": "true"},
             timeout=timeout,
         )
-        if resp.ok:
-            resp.encoding = resp.apparent_encoding or "gbk"
-            data = resp.json()
+        if resp.ok and resp.content:
+            data = json.loads(resp.content.decode("gb18030", errors="replace"))
+            pro = (data.get("pro") or "").strip()
+            city = (data.get("city") or "").strip()
             addr = (data.get("addr") or "").strip()
-            parts = [p.strip() for p in (data.get("pro"), data.get("city")) if p and p.strip()]
-            if addr:
-                resolved = addr
-            elif parts:
-                resolved = " · ".join(dict.fromkeys(parts))
+            if pro or city:
+                resolved = addr or " · ".join(dict.fromkeys(p for p in (pro, city) if p))
+            elif addr:
+                # 海外 IP 时 pconline 往往只给简略国家名，先记作兜底并优先用 UTF-8 海外接口获取更细城市
+                pconline_fallback = addr
     except (requests.RequestException, ValueError):
         pass
 
-    # 2. 备用接口（覆盖海外 IP 或国内节点不可达场景）
+    # 2. 备用 / 海外 IP 接口（原生 UTF-8 中文，含国家/省州/城市/运营商）
     if not resolved:
         try:
             resp = requests.get(
@@ -166,6 +169,9 @@ def _online_city(address) -> str:
                     resolved = f"{base}（{isp}）" if base and isp else base
         except (requests.RequestException, ValueError):
             pass
+
+    if not resolved and pconline_fallback:
+        resolved = pconline_fallback
 
     ttl = _GEO_HIT_TTL if resolved else _GEO_MISS_TTL
     with _geo_lock:
