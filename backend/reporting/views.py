@@ -395,7 +395,7 @@ def reminder_center(request):
             "sent": [{"name": r["user__display_name"], "sent_at": r["sent_at"]} for r in delivery],
         }
     # Same template used by the scheduled delivery. Configuration can contain credentials in a URL.
-    subject, body = reminder_message(period, user.display_name, "〔工作区网址〕")
+    subject, body = reminder_message(period, user.display_name, "〔工作区网址〕", config)
     data["preview"] = {"subject": subject, "body": body}
     return Response(data)
 

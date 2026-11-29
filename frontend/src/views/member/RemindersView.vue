@@ -64,8 +64,8 @@ onMounted(load);
   <div class="reminders" v-loading="loading">
     <header class="page-heading">
       <h1 class="page-title">邮箱提醒</h1>
-      <router-link v-if="store.isAdmin" class="settings-link" :to="{path:'/admin/settings',query:{section:'mail'}}">
-        <el-icon><Setting /></el-icon> 配置发件邮箱
+      <router-link v-if="store.isAdmin" class="link-button" :to="{path:'/admin/settings',query:{section:'mail'}}">
+        <el-icon><Setting /></el-icon> 发件配置
       </router-link>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
@@ -79,7 +79,7 @@ onMounted(load);
             <input id="my-reminder-email" v-model="email" type="email" autocomplete="email" maxlength="254" placeholder="输入接收提醒的邮箱" />
             <el-button type="primary" native-type="submit" :loading="saving" :disabled="email.trim()===service.email">保存</el-button>
           </form>
-          <p class="muted">本周{{ service.submitted ? '已提交' : '尚未提交' }}周报<span v-if="service.sent_at"> · {{ sentTime(service.sent_at) }} 已发送提醒</span><span v-else-if="!service.email && !service.submitted"> · 填写邮箱后可接收提醒</span></p>
+          <p class="muted">本周周报：{{ service.submitted ? '已提交' : '待提交' }}<span v-if="service.sent_at"> · {{ sentTime(service.sent_at) }} 已提醒</span></p>
         </section>
         <section class="panel schedule">
           <header class="panel-head">
@@ -87,17 +87,13 @@ onMounted(load);
             <span class="service-state" :class="{active}">{{ serviceLabel(service) }}</span>
           </header>
           <p class="schedule-time">每{{ weekDays[service.weekday-1] }} {{ service.time }}<small>{{ zone }}</small></p>
-          <p class="muted">到点自动提醒已开启通知且未交周报的成员，每人每周一次。</p>
-          <details class="mail-preview">
-            <summary>预览提醒邮件</summary>
-            <strong>{{ service.preview.subject }}</strong><p>{{ service.preview.body }}</p>
-          </details>
+          <p class="muted">到点自动提醒未交周报的成员</p>
         </section>
       </div>
       <section v-if="service.team" class="panel team">
         <header class="panel-head">
           <h2>团队提醒 <small>第 {{ service.period.iso_week }} 周</small></h2>
-          <router-link to="/admin/members" class="link-button">管理成员邮箱</router-link>
+          <router-link to="/admin/members" class="link-button">管理邮箱</router-link>
         </header>
         <div class="tabline" aria-label="团队提醒记录">
           <button :aria-pressed="tab==='missing'" :class="{chosen:tab==='missing'}" @click="tab='missing'">成员设置 <b>{{ service.team.members.length }}</b></button>
@@ -106,8 +102,8 @@ onMounted(load);
         <template v-if="tab==='missing'">
           <div v-for="m in service.team.members" :key="m.id" class="data-row">
             <span class="avatar" aria-hidden="true">{{ m.name.slice(-1) }}</span>
-            <span class="person"><strong>{{ m.name }}</strong><small>{{ m.email || '未填写收件邮箱' }}</small></span>
-            <span class="row-end muted">{{ m.submitted ? '本周已交' : m.sent_at ? '本周已提醒' : '本周未交' }}</span>
+            <span class="person"><strong>{{ m.name }}</strong><small>{{ m.email || '未填邮箱' }}</small></span>
+            <span class="row-end muted">{{ m.submitted ? '已交' : m.sent_at ? '已提醒' : '未交' }}</span>
             <el-switch v-model="m.reminder_enabled" :loading="updating.includes(m.id)" :before-change="()=>toggleMember(m)" :aria-label="m.name+'的定时提醒'" />
           </div>
           <p v-if="!service.team.members.length" class="empty-copy">暂无成员。</p>

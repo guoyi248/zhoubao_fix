@@ -10,6 +10,8 @@ class LoginSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(max_length=128, style={"input_type": "password"})
     totp_code = serializers.CharField(max_length=6, required=False, allow_blank=True, default="")
+    captcha_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    captcha_code = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
 
 
 class ChangePasswordSerializer(serializers.Serializer):

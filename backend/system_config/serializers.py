@@ -33,6 +33,8 @@ class MailFields(serializers.Serializer):
     from_email = serializers.EmailField(allow_blank=True, max_length=320)
     use_tls = serializers.BooleanField()
     use_ssl = serializers.BooleanField()
+    subject_template = serializers.CharField(max_length=160, allow_blank=True)
+    body_template = serializers.CharField(max_length=2000, allow_blank=True, trim_whitespace=False)
 
     def validate_host(self, host):
         if host and not re.fullmatch(r"[a-zA-Z0-9:.\-]+", host):

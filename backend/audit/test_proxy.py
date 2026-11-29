@@ -83,3 +83,32 @@ def test_slow_lookup_is_bounded_and_shared(monkeypatch, settings):
         events._host_lookups[host].result(timeout=3)
     assert source("172.30.0.3", **headers) == ip_address("10.22.2.8")
     assert calls == [host]
+
+
+def test_online_geoip_resolves_public_ip_and_caches(monkeypatch, settings):
+    settings.AUDIT_ONLINE_GEOIP_ENABLED = True
+    settings.AUDIT_GEOIP_DATABASE = ""
+    events._geo_cache.clear()
+    calls = []
+
+    class FakeResp:
+        ok = True
+        apparent_encoding = "utf-8"
+        encoding = "utf-8"
+
+        def json(self):
+            return {"pro": "湖北省", "city": "武汉市", "addr": "湖北省武汉市 电信"}
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return FakeResp()
+
+    monkeypatch.setattr(events.requests, "get", fake_get)
+    public_ip = ip_address("119.96.10.20")
+    assert events.location(public_ip) == "湖北省武汉市 电信"
+    # 第二次命中内存缓存，不重复请求外网
+    assert events.location(public_ip) == "湖北省武汉市 电信"
+    assert len(calls) == 1
+    # 内网地址绝不请求公网接口
+    assert events.location(ip_address("192.168.1.5")) == "内网"
+    assert len(calls) == 1

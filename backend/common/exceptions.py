@@ -36,6 +36,12 @@ class InvalidCredentialsError(WeeklyReportError):
     default_detail = "账号或密码错误"
 
 
+class TooManyAttemptsError(WeeklyReportError):
+    status_code = 429
+    default_code = "TOO_MANY_ATTEMPTS"
+    default_detail = "操作过于频繁，请稍后再试"
+
+
 # ── 权限相关 ──────────────────────────────────────────────
 
 

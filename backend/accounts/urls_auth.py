@@ -6,6 +6,7 @@ from . import views
 app_name = "accounts_auth"
 
 urlpatterns = [
+    path("captcha", views.captcha_view, name="captcha"),
     path("login", views.login_view, name="login"),
     path("logout", views.logout_view, name="logout"),
     path("activate", views.activate_view, name="activate"),

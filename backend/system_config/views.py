@@ -96,8 +96,14 @@ def integrations(request):
     changes = dict(form.validated_data)
     if not changes and not reset:
         return _error("尚未修改配置。")
-    if any(isinstance(value, str) and any(ord(c) < 32 or ord(c) == 127 for c in value) for value in changes.values()):
-        return _error("配置不能包含换行或控制字符。")
+    if "body_template" in changes and isinstance(changes["body_template"], str):
+        changes["body_template"] = changes["body_template"].replace("\r\n", "\n").replace("\r", "\n")
+    for field_name, value in changes.items():
+        if not isinstance(value, str):
+            continue
+        allowed_ctrl = "\n\t" if field_name == "body_template" else ""
+        if any((ord(c) < 32 and c not in allowed_ctrl) or ord(c) == 127 for c in value):
+            return _error("配置不能包含换行或控制字符。")
 
     row, _ = SystemSetting.objects.get_or_create(key=KEYS[section], defaults={"value": {"version": 0, "values": {}}})
     old = row.value

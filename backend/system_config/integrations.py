@@ -19,12 +19,15 @@ def defaults(section):
             "api_key": settings.LLM_API_KEY_ENCRYPTED or settings.LLM_API_KEY,
             "thinking": getattr(settings, "LLM_THINKING", False),
         }
+    from reporting.reminders import DEFAULT_BODY_TEMPLATE, DEFAULT_SUBJECT_TEMPLATE
+
     return {
         "enabled": settings.WEEKLY_REMINDERS_ENABLED, "weekday": settings.REMINDER_WEEKDAY,
         "time": settings.REMINDER_TIME.strftime("%H:%M"), "site_url": settings.WEEKLY_SITE_URL,
         "host": settings.EMAIL_HOST, "port": settings.EMAIL_PORT, "username": settings.EMAIL_HOST_USER,
         "password": settings.EMAIL_HOST_PASSWORD, "from_email": settings.DEFAULT_FROM_EMAIL,
         "use_ssl": settings.EMAIL_USE_SSL, "use_tls": settings.EMAIL_USE_TLS,
+        "subject_template": DEFAULT_SUBJECT_TEMPLATE, "body_template": DEFAULT_BODY_TEMPLATE,
     }
 
 

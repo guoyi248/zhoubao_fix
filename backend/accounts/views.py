@@ -8,6 +8,7 @@
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import authenticate, login as django_login, logout as django_logout
 from django.contrib.auth.password_validation import validate_password
 from django.db import IntegrityError, transaction
@@ -15,6 +16,7 @@ from django.db.models import OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django_otp import match_token
 from django.utils import timezone
+from django.views.decorators.cache import cache_control
 from django.views.decorators.csrf import csrf_protect
 from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -23,6 +25,16 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 
+from .captcha import (
+    CaptchaValidationError,
+    LoginRateLimited,
+    check_login_throttle,
+    clear_login_throttle,
+    issue_captcha,
+    record_captcha_failure,
+    record_credential_failure,
+    verify_and_consume_captcha,
+)
 from .models import User, UserRole, AccountStatus, RegistrationRequest, SessionRevocation
 from .serializers import (
     LoginSerializer,
@@ -34,7 +46,7 @@ from .serializers import (
     UpdateUserSerializer,
     ResetPasswordSerializer,
 )
-from audit.events import record
+from audit.events import client_address, record
 from audit.models import AuditEvent
 from common.exceptions import (
     InvalidCredentialsError,
@@ -48,6 +60,21 @@ from common.exceptions import (
 # Auth
 # ═══════════════════════════════════════════════════════════════
 
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@cache_control(private=True, no_store=True)
+def captcha_view(request):
+    """GET /api/v1/auth/captcha —— 签发一次性登录图形验证码。"""
+    ip = client_address(request)
+    try:
+        payload = issue_captcha(str(ip) if ip else None)
+    except LoginRateLimited as exc:
+        resp = Response({"code": "CAPTCHA_RATE_LIMITED", "message": exc.message}, status=429)
+        resp["Retry-After"] = str(exc.retry_after)
+        return resp
+    return Response(payload)
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @csrf_protect
@@ -57,9 +84,37 @@ def login_view(request):
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
 
-    user = authenticate(request, username=data["username"], password=data["password"])
+    ip_obj = client_address(request)
+    ip_str = str(ip_obj) if ip_obj else None
+    username = data["username"]
+
+    # 1. 先检查 IP / 账号是否已被临时锁定，阻断高频撞库
+    try:
+        check_login_throttle(ip_str, username)
+    except LoginRateLimited as exc:
+        record(request, AuditEvent.EventType.LOGIN_FAILURE, f"登录频率受限 · {username}", actor=None, result="denied")
+        resp = Response({"code": "LOGIN_RATE_LIMITED", "message": exc.message}, status=429)
+        resp["Retry-After"] = str(exc.retry_after)
+        return resp
+
+    # 2. 先核验并原子消费图形验证码，避免未过验证码触发 Argon2 CPU 消耗
+    if getattr(settings, "LOGIN_CAPTCHA_REQUIRED", True):
+        try:
+            verify_and_consume_captcha(data.get("captcha_id"), data.get("captcha_code", ""))
+        except CaptchaValidationError as exc:
+            record_captcha_failure(ip_str)
+            record(request, AuditEvent.EventType.LOGIN_FAILURE, f"图形验证码未通过 · {username}", actor=None, result="failure")
+            return Response({"code": exc.code, "message": exc.message}, status=400)
+
+    # 3. 核验账号与密码
+    user = authenticate(request, username=username, password=data["password"])
     if user is None:
-        record(request, AuditEvent.EventType.LOGIN_FAILURE, f"登录失败 · {data['username']}", actor=None, result="failure")
+        locked = record_credential_failure(ip_str, username)
+        record(request, AuditEvent.EventType.LOGIN_FAILURE, f"登录失败 · {username}", actor=None, result="failure")
+        if locked:
+            resp = Response({"code": "LOGIN_RATE_LIMITED", "message": "连续登录失败次数过多，请稍后再试"}, status=429)
+            resp["Retry-After"] = str(locked)
+            return resp
         raise InvalidCredentialsError()
 
     if user.account_status != AccountStatus.ACTIVE:
@@ -72,10 +127,16 @@ def login_view(request):
             return Response({"code": "TOTP_REQUIRED", "message": "请提供 TOTP 验证码"}, status=401)
         device = match_token(user, code) if len(code) == 6 and code.isascii() and code.isdigit() else None
         if device is None:
+            locked = record_credential_failure(ip_str, username)
             record(request, AuditEvent.EventType.LOGIN_FAILURE, "TOTP 验证失败", actor=user, result="failure")
+            if locked:
+                resp = Response({"code": "LOGIN_RATE_LIMITED", "message": "连续登录失败次数过多，请稍后再试"}, status=429)
+                resp["Retry-After"] = str(locked)
+                return resp
             return Response({"code": "INVALID_TOTP", "message": "验证码无效或已使用"}, status=401)
         user.otp_device = device
 
+    clear_login_throttle(ip_str, username)
     django_login(request, user)
     record(request, AuditEvent.EventType.LOGIN_SUCCESS, f"登录账号 {user.username}", actor=user)
 

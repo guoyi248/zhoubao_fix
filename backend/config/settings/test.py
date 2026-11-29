@@ -7,6 +7,9 @@ from .base import *  # noqa: F403
 
 DEBUG = False
 CLAMAV_SCAN_UPLOADS = False
+LOGIN_CAPTCHA_REQUIRED = False
+LOGIN_THROTTLE_ENABLED = False
+AUDIT_ONLINE_GEOIP_ENABLED = False
 
 DATABASES = {
     "default": {

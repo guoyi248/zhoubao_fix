@@ -148,7 +148,16 @@ docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml exec api
 
 ### 启动后台处理
 
-生产一键部署会启动 worker 和 scheduler。从旧版首次升级到本版时，按上文准备原存储凭据后运行 `./deploy/setup.sh`，使新的端口和存储配置生效。此后日常更新可在项目目录执行以下命令。
+生产一键部署会启动 worker 和 scheduler。从旧版首次升级到本版时，按上文准备原存储凭据后运行 `./deploy/setup.sh`，使新的端口和存储配置生效。此后日常更新推荐直接运行一键备份升级脚本：
+
+```bash
+chmod +x deploy/upgrade.sh
+./deploy/upgrade.sh
+```
+
+脚本会自动将 PostgreSQL 数据库、`deploy/config` 与 `deploy/secrets` 备份到 `backups/` 目录（默认保留最近 10 份并生成回滚说明），随后拉取当前分支最新代码、重建镜像、执行数据库迁移、重启服务并校验健康接口。如需同时打包备份 `data/minio` 附件，可附加 `--with-minio`。
+
+也可以按需手动执行升级命令：
 
 ```bash
 docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml build api nginx worker

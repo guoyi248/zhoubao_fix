@@ -204,3 +204,37 @@ class SessionRevocation(models.Model):
         db_table = "session_revocations"
         verbose_name = "会话撤销"
         verbose_name_plural = "会话撤销"
+
+
+class LoginCaptcha(models.Model):
+    """一次性登录图形验证码挑战（跨进程一致，使用后立即作废）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code_hash = models.CharField(max_length=64)
+    client_ip = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = "login_captchas"
+        verbose_name = "登录图形验证码"
+        verbose_name_plural = "登录图形验证码"
+
+
+class LoginThrottle(models.Model):
+    """登录与验证码限流计数（兼容单机 SQLite 与多进程 PostgreSQL）。"""
+
+    scope = models.CharField(max_length=24)
+    key = models.CharField(max_length=190)
+    window_started_at = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "login_throttles"
+        verbose_name = "登录限流记录"
+        verbose_name_plural = "登录限流记录"
+        constraints = [
+            models.UniqueConstraint(fields=["scope", "key"], name="unique_login_throttle_scope_key"),
+        ]

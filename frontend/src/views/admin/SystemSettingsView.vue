@@ -16,6 +16,31 @@ interface Model extends Service {
 interface Mail extends Service {
   weekday: number; time: string; site_url: string; host: string; port: number;
   username: string; from_email: string; use_tls: boolean; use_ssl: boolean;
+  subject_template: string; body_template: string;
+}
+const templateVars = [
+  { token: "{name}", label: "姓名" },
+  { token: "{year}", label: "年份" },
+  { token: "{week}", label: "周数" },
+  { token: "{deadline}", label: "截止时间" },
+  { token: "{link}", label: "提交链接" },
+];
+const bodyInput = ref<HTMLTextAreaElement>();
+function insertToken(token: string) {
+  if (!draft.value) return;
+  const el = bodyInput.value;
+  const current = draft.value.mail.body_template || "";
+  if (el && typeof el.selectionStart === "number") {
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    draft.value.mail.body_template = current.slice(0, start) + token + current.slice(end);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + token.length, start + token.length);
+    });
+  } else {
+    draft.value.mail.body_template = current + token;
+  }
 }
 interface Services { model: Model; mail: Mail }
 
@@ -177,15 +202,12 @@ onMounted(load);
     <form v-else class="panel settings-panel" @submit.prevent="save()">
       <fieldset :disabled="saving">
         <div class="enable-row">
-          <div><h2 id="enable-service">{{ section==='model' ? '启用 AI 服务' : '提醒未交周报的成员' }}</h2>
-            <p id="enable-hint">{{ section==='model' ? '周报自动解析和大肥鱼对话共用此模型。' : '收件地址取自「用户管理」里的提醒收件邮箱。' }}</p></div>
-          <label class="switch-label">
-            <input v-model="active.enabled" type="checkbox" role="switch" aria-labelledby="enable-service" aria-describedby="enable-hint">
-            <span>{{ active.enabled ? '已启用' : '已关闭' }}</span>
-          </label>
+          <div><h2 id="enable-service">{{ section==='model' ? '启用 AI 服务' : '启用定时邮件提醒' }}</h2>
+            <p id="enable-hint">{{ section==='model' ? '周报总结与桌宠对话共用' : '向未交周报的成员自动发送提醒' }}</p></div>
+          <el-switch v-model="active.enabled" aria-labelledby="enable-service" />
         </div>
         <template v-if="section==='model'">
-          <fieldset class="provider-field"><legend>模型服务</legend>
+          <fieldset class="provider-field"><legend>服务类型</legend>
           <div class="provider-options">
             <label :class="{chosen:draft.model.provider!=='ollama'}">
               <input type="radio" name="provider" value="online" :checked="draft.model.provider!=='ollama'" @change="chooseService(true)">
@@ -197,9 +219,9 @@ onMounted(load);
             </label>
           </div></fieldset>
           <div class="setting-fields">
-            <label v-if="draft.model.provider!=='ollama'" class="wide">模型服务商<select :value="onlineVendor" @change="chooseOnlineVendor(($event.target as HTMLSelectElement).value)"><option v-for="item in onlineVendors" :key="item.id" :value="item.id">{{ item.label }}</option><option value="custom">其他（OpenAI 兼容）</option></select></label>
+            <label v-if="draft.model.provider!=='ollama'" class="wide">服务商<select :value="onlineVendor" @change="chooseOnlineVendor(($event.target as HTMLSelectElement).value)"><option v-for="item in onlineVendors" :key="item.id" :value="item.id">{{ item.label }}</option><option value="custom">其他（OpenAI 兼容）</option></select></label>
             <label class="wide">服务地址<input v-model.trim="draft.model.base_url" type="url" :required="active.enabled"
-              :placeholder="draft.model.provider==='ollama' ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1'"><small>填写周报服务器可访问的地址。</small></label>
+              :placeholder="draft.model.provider==='ollama' ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1'"></label>
             <label class="wide">模型名称<el-select v-model="draft.model.model" filterable allow-create default-first-option :reserve-keyword="false" aria-label="模型名称" placeholder="选择或输入模型名称"><el-option v-for="name in modelNames" :key="name" :label="name" :value="name" /></el-select></label>
             <div v-if="draft.model.provider!=='openai_compatible' || /^(glm|deepseek)-/i.test(draft.model.model)" class="wide thinking-row"><span>思考模式</span><el-switch v-model="draft.model.thinking" aria-label="启用思考模式" /></div>
           </div>
@@ -207,34 +229,54 @@ onMounted(load);
         <template v-else>
           <div class="setting-fields mail-schedule">
             <label>每周提醒日<select v-model.number="draft.mail.weekday"><option v-for="(name,i) in week" :key="name" :value="i+1">{{ name }}</option></select></label>
-            <label>发送时间（系统时区）<input v-model="draft.mail.time" type="time" required></label>
-            <label class="wide">周报站点网址<input v-model.trim="draft.mail.site_url" type="url" :required="active.enabled" placeholder="https://weekly.example.com"><small>用于生成邮件里的提交链接。</small></label>
+            <label>发送时间<input v-model="draft.mail.time" type="time" required></label>
+            <label class="wide">站点网址<input v-model.trim="draft.mail.site_url" type="url" :required="active.enabled" placeholder="https://weekly.example.com"></label>
           </div>
-          <h3>SMTP 发件设置</h3>
+          <h3>提醒邮件内容</h3>
+          <div class="setting-fields">
+            <label class="wide">邮件主题<input v-model="draft.mail.subject_template" maxlength="160" placeholder="周报提醒 · {year} 年第 {week} 周"></label>
+            <label class="wide">邮件正文
+              <textarea ref="bodyInput" v-model="draft.mail.body_template" rows="5" maxlength="2000" placeholder="{name}，你好！&#10;&#10;你本周的周报仍待提交，请在 {deadline} 前完成。&#10;提交周报：{link}"></textarea>
+            </label>
+            <div class="wide token-bar">
+              <span>插入变量：</span>
+              <button v-for="item in templateVars" :key="item.token" type="button" class="token-chip" @click="insertToken(item.token)">
+                {{ item.label }} {{ item.token }}
+              </button>
+            </div>
+          </div>
+          <h3>SMTP 发件</h3>
           <div class="setting-fields">
             <label>SMTP 服务器<input v-model.trim="draft.mail.host" :required="active.enabled" placeholder="smtp.example.com"></label>
             <label>端口<input v-model.number="draft.mail.port" type="number" min="1" max="65535" required></label>
-            <label>连接方式<select v-model="mailSecurity"><option value="tls">STARTTLS</option><option value="ssl">SSL / TLS</option><option value="none">不加密</option></select></label>
+            <label>加密方式<select v-model="mailSecurity"><option value="tls">STARTTLS</option><option value="ssl">SSL / TLS</option><option value="none">不加密</option></select></label>
             <label>发件邮箱<input v-model.trim="draft.mail.from_email" type="email" :required="active.enabled" placeholder="team@example.com"></label>
           </div>
         </template>
         <div class="setting-fields credentials">
           <label v-if="section==='mail'">SMTP 用户名<input v-model.trim="draft.mail.username" autocomplete="off"></label>
-          <label :class="{wide:section==='model'}">{{ section==='model'?'API 密钥':'SMTP 密码或授权码' }}
+          <label :class="{wide:section==='model'}">
+            <span class="field-label-row">
+              <span>{{ section==='model'?'API 密钥':'SMTP 授权码' }}</span>
+              <button
+                v-if="active.has_secret && !differentAddress"
+                type="button"
+                class="link-button clear-secret-btn"
+                @click="clearSecrets[section] = !clearSecrets[section]; newSecrets[section] = ''"
+              >
+                {{ clearSecrets[section] ? '撤销清除' : '清除' }}
+              </button>
+            </span>
             <input :key="section" v-model="newSecrets[section]" type="password" autocomplete="new-password" maxlength="4096"
-              :disabled="clearSecrets[section]" :placeholder="active.has_secret && !differentAddress ? '已设置，留空保留' : '按服务要求填写'">
-            <small v-if="section==='model' && !(differentAddress && active.has_secret)">此处填写的密钥会在服务器上加密保存。</small>
-            <small v-if="differentAddress && active.has_secret">连接信息已更改。新服务如需凭据，请重新填写。</small>
+              :disabled="clearSecrets[section]" :placeholder="clearSecrets[section] ? '保存后清除已有密钥' : active.has_secret && !differentAddress ? '已配置，留空保持不变' : '请输入'">
+            <small v-if="differentAddress && active.has_secret">地址已变更，请重新填写密钥</small>
           </label>
-          <div v-if="active.has_secret && !differentAddress" class="thinking-row wide"><span>清除当前凭据</span><el-switch v-model="clearSecrets[section]" aria-label="清除当前凭据" @change="newSecrets[section]=''" /></div>
         </div>
-        <div v-if="issues[section]" class="error-row" role="alert">{{ issues[section] }} <button type="button" class="link-button" @click="load">重新载入</button></div>
+        <div v-if="issues[section]" class="error-row" role="alert">{{ issues[section] }} <button type="button" class="link-button" @click="load">重试</button></div>
         <footer>
-          <span class="config-source">{{ active.source==='environment' ? '当前使用环境默认值' : '当前使用管理员配置' }}</span>
-          <div class="save-actions">
-            <button v-if="active.source==='database'" type="button" class="link-button" @click="save(true)">恢复环境默认值</button>
-            <button class="save" type="submit" :disabled="!dirty || saving">{{ saving ? '保存中…' : '保存' }}</button>
-          </div>
+          <button v-if="active.source==='database'" type="button" class="link-button" @click="save(true)">恢复默认</button>
+          <span v-else></span>
+          <el-button type="primary" native-type="submit" :disabled="!dirty || saving" :loading="saving">保存</el-button>
         </footer>
       </fieldset>
     </form>
@@ -259,9 +301,13 @@ fieldset{border:0;margin:0;padding:0;min-width:0}.enable-row,footer{display:flex
 .provider-options{display:flex;gap:6px;flex-wrap:wrap}.provider-options label{cursor:pointer;display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:7px 11px;border-radius:6px;font-size:13px}
 .provider-options label.chosen{border-color:#83a78b;background:rgb(202 226 201 / 53%)}.provider-options input,.check-field input{accent-color:#337855}.mail-schedule{margin-top:18px}.config-source{color:var(--muted)}
 .setting-fields>label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.setting-fields .wide{grid-column:1/-1}
-.setting-fields input:not([type=checkbox]),.setting-fields select{border:1px solid #a7b9ad;border-radius:6px;background:rgb(255 255 255 / 68%);color:var(--ink);width:100%;padding:9px 11px;min-height:39px;font:inherit;font-weight:400}
+.setting-fields input:not([type=checkbox]),.setting-fields select,.setting-fields textarea{border:1px solid #a7b9ad;border-radius:6px;background:rgb(255 255 255 / 68%);color:var(--ink);width:100%;padding:9px 11px;min-height:39px;font:inherit;font-weight:400}
+.setting-fields textarea{resize:vertical;line-height:1.6}
+.token-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.token-chip{border:1px solid var(--line);border-radius:99px;background:var(--glass-field);color:var(--teal);padding:3px 9px;font-size:12px;font-weight:500}
+.token-chip:hover{background:var(--soft);border-color:var(--teal)}
 .settings-panel :is(input,select,button):focus-visible{outline:2px solid #41815f;outline-offset:2px}.setting-fields small{margin:0}.credentials{margin-top:15px}
-.setting-fields .check-field{flex-direction:row;align-items:center;font-weight:400}.thinking-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}.error-row{color:#9e3529;margin:12px 0;font-size:14px}
+.setting-fields .check-field{flex-direction:row;align-items:center;font-weight:400}.thinking-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}.field-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.clear-secret-btn{padding:0;font-size:12px;font-weight:500}.error-row{color:#9e3529;margin:12px 0;font-size:14px}
 footer{border-top:1px solid var(--line);padding-top:17px;margin-top:22px;font-size:13px}.save-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .save{background:#276447;color:white;border:0;border-radius:7px;padding:9px 17px;font-size:14px;font-weight:650}.save:disabled{background:#dae4dc;color:#627169}
 @media(max-width:620px){.setting-fields,.provider-options{grid-template-columns:1fr}.enable-row{align-items:flex-start}footer{align-items:flex-start;flex-direction:column}.provider-options{gap:8px}.settings-page{min-width:0}}

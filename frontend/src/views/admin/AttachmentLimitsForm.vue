@@ -6,9 +6,9 @@ import api from "@/utils/api";
 interface Limits { file_bytes: number; total_bytes: number; count: number }
 interface Policy { limits: Limits; ceilings: Limits; source: string; version: number }
 const fields = [
-  { key: "file_bytes", label: "单个文件大小", unit: "MiB", divisor: 1048576 },
-  { key: "total_bytes", label: "每份周报附件合计", unit: "MiB", divisor: 1048576 },
-  { key: "count", label: "每份周报附件数", unit: "个", divisor: 1 },
+  { key: "file_bytes", label: "单个文件大小", unit: "MB", divisor: 1048576 },
+  { key: "total_bytes", label: "单份周报总大小", unit: "MB", divisor: 1048576 },
+  { key: "count", label: "附件数量", unit: "个", divisor: 1 },
 ] as const;
 const endpoint = "/admin/config/attachment-limits";
 const policy = ref<Policy>();
@@ -55,22 +55,21 @@ onMounted(load);
 
 <template>
   <form class="panel limits-form" aria-label="周报附件限制" @submit.prevent="save()">
-    <p>适用于新上传和替换的附件。</p>
     <fieldset v-if="policy" :disabled="busy">
       <label v-for="field in fields" :key="field.key">
         <strong>{{ field.label }}</strong>
         <span class="number-field"><input v-model.number="form[field.key]" type="number" required
           :step="field.key==='count' ? '1':'any'" :min="1/field.divisor"
           :max="policy.ceilings[field.key]/field.divisor" :aria-label="field.label + '（' + field.unit + '）'" :aria-describedby="'ceiling-' + field.key"><span>{{ field.unit }}</span></span>
-        <small :id="'ceiling-' + field.key">部署上限 {{ policy.ceilings[field.key]/field.divisor }} {{ field.unit }}</small>
+        <small :id="'ceiling-' + field.key">上限 {{ policy.ceilings[field.key]/field.divisor }} {{ field.unit }}</small>
       </label>
     </fieldset>
-    <p v-if="error" class="problem" role="alert">{{ error }} <button type="button" class="link-button" @click="load">重新载入</button></p>
-    <p v-else-if="!policy" role="status">正在读取附件限制…</p>
+    <p v-if="error" class="problem" role="alert">{{ error }} <button type="button" class="link-button" @click="load">重试</button></p>
+    <p v-else-if="!policy" role="status">正在读取…</p>
     <footer v-if="policy">
-      <span>{{ policy.source==='database' ? '当前使用管理员配置' : '当前使用环境默认值' }}</span>
-      <div><button v-if="policy.source==='database'" type="button" class="link-button" :disabled="busy" @click="save(true)">恢复环境默认值</button>
-      <button class="save" type="submit" :disabled="busy || !Object.keys(edited).length">{{ busy ? '处理中…' : '保存' }}</button></div>
+      <button v-if="policy.source==='database'" type="button" class="link-button" :disabled="busy" @click="save(true)">恢复默认</button>
+      <span v-else></span>
+      <el-button type="primary" native-type="submit" :disabled="busy || !Object.keys(edited).length" :loading="busy">保存</el-button>
     </footer>
   </form>
 </template>

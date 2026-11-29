@@ -236,3 +236,44 @@ class AdminReportNote(BaseModel):
         db_table = "admin_report_notes"
         verbose_name = "管理员备注"
         verbose_name_plural = "管理员备注"
+
+
+class ProgressEntry(BaseModel):
+    """团队成员按周进度表单元格（管理员可编辑、支持乐观锁自动保存）。"""
+
+    member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="progress_entries",
+    )
+    reporting_period = models.ForeignKey(
+        ReportingPeriod,
+        on_delete=models.CASCADE,
+        related_name="progress_entries",
+    )
+    content = models.TextField("进度内容", blank=True, default="")
+    version = models.PositiveIntegerField("乐观锁版本", default=1)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="edited_progress_entries",
+    )
+
+    class Meta:
+        db_table = "member_progress_entries"
+        verbose_name = "成员周进度"
+        verbose_name_plural = "成员周进度"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["member", "reporting_period"],
+                name="unique_progress_member_period",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["reporting_period", "member"]),
+        ]
+
+    def __str__(self):
+        return f"{self.member.display_name} — {self.reporting_period}"

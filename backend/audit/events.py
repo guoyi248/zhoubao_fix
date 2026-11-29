@@ -1,4 +1,5 @@
 """以应用实际接收的连接记录来源，仅信任指定代理重写的地址。"""
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
@@ -7,6 +8,7 @@ import socket
 from threading import Lock
 from time import monotonic
 
+import requests
 from django.conf import settings
 
 from .models import AuditEvent
@@ -20,6 +22,11 @@ _host_lookups = {}
 _DNS_TTL = 20.0
 _DNS_RETRY = 5.0
 _DNS_WAIT = 0.15
+_geo_lock = Lock()
+_geo_cache: OrderedDict[str, tuple[float, str]] = OrderedDict()
+_GEO_CACHE_MAX = 2048
+_GEO_HIT_TTL = 24 * 3600.0
+_GEO_MISS_TTL = 300.0
 
 
 @lru_cache(maxsize=8)
@@ -108,6 +115,67 @@ def _city(address):
         return ""
 
 
+def _online_city(address) -> str:
+    """公网 IP 在线归属地兜底查询（带 24h 内存缓存与短超时，不阻塞登录）。"""
+    if not getattr(settings, "AUDIT_ONLINE_GEOIP_ENABLED", False):
+        return ""
+    ip_text = str(address)
+    now = monotonic()
+    with _geo_lock:
+        cached = _geo_cache.get(ip_text)
+        if cached and cached[0] > now:
+            _geo_cache.move_to_end(ip_text)
+            return cached[1]
+
+    timeout = max(0.3, float(getattr(settings, "AUDIT_ONLINE_GEOIP_TIMEOUT", 1.5)))
+    resolved = ""
+
+    # 1. 优先国内节点（支持精确到省/市/运营商）
+    try:
+        resp = requests.get(
+            "https://whois.pconline.com.cn/ipJson.jsp",
+            params={"ip": ip_text, "json": "true"},
+            timeout=timeout,
+        )
+        if resp.ok:
+            resp.encoding = resp.apparent_encoding or "gbk"
+            data = resp.json()
+            addr = (data.get("addr") or "").strip()
+            parts = [p.strip() for p in (data.get("pro"), data.get("city")) if p and p.strip()]
+            if addr:
+                resolved = addr
+            elif parts:
+                resolved = " · ".join(dict.fromkeys(parts))
+    except (requests.RequestException, ValueError):
+        pass
+
+    # 2. 备用接口（覆盖海外 IP 或国内节点不可达场景）
+    if not resolved:
+        try:
+            resp = requests.get(
+                f"http://ip-api.com/json/{ip_text}",
+                params={"lang": "zh-CN", "fields": "status,country,regionName,city,isp"},
+                timeout=timeout,
+            )
+            if resp.ok:
+                data = resp.json()
+                if data.get("status") == "success":
+                    names = [p.strip() for p in (data.get("country"), data.get("regionName"), data.get("city")) if p and p.strip()]
+                    base = " · ".join(dict.fromkeys(names))
+                    isp = (data.get("isp") or "").strip()
+                    resolved = f"{base}（{isp}）" if base and isp else base
+        except (requests.RequestException, ValueError):
+            pass
+
+    ttl = _GEO_HIT_TTL if resolved else _GEO_MISS_TTL
+    with _geo_lock:
+        _geo_cache[ip_text] = (now + ttl, resolved)
+        _geo_cache.move_to_end(ip_text)
+        while len(_geo_cache) > _GEO_CACHE_MAX:
+            _geo_cache.popitem(last=False)
+    return resolved
+
+
 def location(address):
     if not address:
         return "来源未知"
@@ -117,10 +185,10 @@ def location(address):
     if address.is_loopback:
         return "本机回环"
     if address.is_link_local or any(address in network for network in _PRIVATE_NETWORKS):
-        return "内网 · 具体地点未知"
+        return "内网"
     if not address.is_global:
         return "归属地未知"
-    return (_city(address) or "归属地未知")[:160]
+    return (_city(address) or _online_city(address) or "归属地未知")[:160]
 
 
 def record(request, event_type, summary="", *, actor=_USE_SESSION, target=None, result="success", risk="low"):

@@ -26,7 +26,7 @@ def _reserve(revision, force=False):
     if latest and (not force or latest.status in {"queued", "running"}):
         return latest, False
     run = AnalysisRun.objects.create(revision=revision, model_name=get_config("model")["model"],
-        prompt_version="v2", schema_version="v1.0", input_text_hash="", output_json={}, status="queued")
+        prompt_version="v3", schema_version="v1.0", input_text_hash="", output_json={}, status="queued")
     return run, True
 
 

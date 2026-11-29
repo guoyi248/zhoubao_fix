@@ -75,7 +75,7 @@ def get_analysis(request, revision_id):
 
     data = dict(AnalysisRunSerializer(analysis_run).data, enabled=bool(available))
     if analysis_run.status == "failed":
-        data["error_message"] = analysis_run.error_message if analysis_run.prompt_version == "v2" else "解析失败，可重新生成。"
+        data["error_message"] = analysis_run.error_message if analysis_run.prompt_version in {"v2", "v3"} else "解析失败，可重新生成。"
     if not available and data["status"] in {"queued", "running"}:
         data["status"] = idle
     return Response(data)

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-  Calendar, EditPen, Files, Lock, DataAnalysis, User, Tickets, Message, Reading,
+  Calendar, EditPen, Files, Lock, DataAnalysis, Grid, User, Tickets, Message, Reading,
   MagicStick, VideoCamera, VideoPlay, VideoPause, Expand, Fold, Close, SwitchButton, Setting,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
@@ -11,6 +11,8 @@ import { enterPresentationFullscreen } from "@/utils/presentation";
 import PageWallpaper from "@/components/PageWallpaper.vue";
 
 const WhalePet = defineAsyncComponent(() => import("@/components/WhalePet.vue"));
+const petReady = ref(false);
+let petTimer: ReturnType<typeof setTimeout> | undefined;
 
 const route = useRoute();
 const router = useRouter();
@@ -25,7 +27,7 @@ const isDesktop = ref(desktop.matches);
 const compact = ref(false);
 const wallpaper = computed(() => {
   if (["dashboard", "current-report", "private-plans"].includes(String(route.name))) return "workspace";
-  if (route.name === "my-reports" || route.name === "admin-reports") return "team";
+  if (["my-reports", "admin-reports"].includes(String(route.name))) return "team";
   return "forest";
 });
 const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -61,6 +63,7 @@ const reports = [
 ];
 const team = [
   { path: "/admin/reports", label: "团队周报", icon: DataAnalysis },
+  { path: "/admin/progress", label: "成员进度表", icon: Grid },
   { path: "/admin/presentation", label: "组会展示", icon: VideoCamera },
   { path: "/admin/members", label: "用户管理", icon: User },
   { path: "/admin/audit", label: "操作记录", icon: Tickets },
@@ -103,8 +106,15 @@ function navClick(event: MouseEvent, path: string) {
   if (path === "/admin/presentation") enterPresentationFullscreen(event);
   if (mobileOpen.value && route.path === path) closeMenu();
 }
-onMounted(() => desktop.addEventListener("change", onLayoutChange));
-onUnmounted(() => desktop.removeEventListener("change", onLayoutChange));
+onMounted(() => {
+  desktop.addEventListener("change", onLayoutChange);
+  // 首屏稳定后再挂载桌宠动图，避免与业务数据争抢带宽
+  petTimer = window.setTimeout(() => { petReady.value = true; }, 1500);
+});
+onUnmounted(() => {
+  if (petTimer !== undefined) clearTimeout(petTimer);
+  desktop.removeEventListener("change", onLayoutChange);
+});
 async function logout() {
   try { await store.logout(); await router.replace("/login"); }
   catch { ElMessage.error("退出失败，请重试"); }
@@ -157,6 +167,6 @@ async function logout() {
       </header>
       <div :key="route.path" class="surface"><router-view /></div>
     </main>
-    <WhalePet v-if="store.user" :key="store.user.id" :inert="mobileOpen || undefined" />
+    <WhalePet v-if="store.user && petReady" :key="store.user.id" :inert="mobileOpen || undefined" />
   </div>
 </template>

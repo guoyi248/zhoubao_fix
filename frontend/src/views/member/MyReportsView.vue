@@ -52,8 +52,10 @@ onMounted(load);
   <div class="my-reports" v-loading="loading" :aria-busy="loading">
     <header class="page-heading">
       <h1 class="page-title">历史周报</h1>
-      <router-link class="link-button" to="/reports/current?week=previous">补交上周周报</router-link>
-      <router-link class="link-button" to="/analysis">AI 周报解析 <el-icon><ArrowRight /></el-icon></router-link>
+      <div class="action-row header-actions">
+        <el-button size="small" @click="router.push('/reports/current?week=previous')">补交上周周报</el-button>
+        <router-link class="link-button" to="/analysis">查看 AI 解析 <el-icon><ArrowRight /></el-icon></router-link>
+      </div>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
       <template #title>{{ error }} <button class="link-button" @click="load">重试</button></template>
@@ -78,6 +80,7 @@ onMounted(load);
 
 <style scoped>
 .my-reports { min-width:0; min-height:150px; }
+.header-actions { gap:14px; }
 .history-list { padding:4px clamp(12px,2vw,24px); }
 .history-item { display:flex; align-items:center; gap:12px; width:100%; padding:15px 6px; border:0; background:transparent; color:var(--ink); text-align:left; }
 .history-item + .history-item { border-top:1px solid var(--line); }

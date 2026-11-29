@@ -140,14 +140,6 @@ function handleUpload(file: { raw?: File }) {
   });
 }
 
-function confirmPreview(att: AttInfo) {
-  return changeFiles(async () => {
-    await api.post(`/attachments/${att.id}/confirm`, { confirmed: true });
-    selectedId.value = att.id;
-    ElMessage.success("已确认");
-  });
-}
-
 function removeAttachment(att: AttInfo) {
   return changeFiles(async () => { await api.delete(`/attachments/${att.id}/delete`); });
 }
@@ -206,14 +198,13 @@ function correctReport() {
 }
 
 function limitSize(bytes: number) {
-  if (bytes >= 1048576 && bytes % 1048576 === 0) return (bytes / 1048576) + " MiB";
-  if (bytes >= 1024 && bytes % 1024 === 0) return (bytes / 1024) + " KiB";
-  return bytes.toLocaleString() + " 字节";
+  if (bytes >= 1048576 && bytes % 1048576 === 0) return (bytes / 1048576) + " MB";
+  if (bytes >= 1024 && bytes % 1024 === 0) return (bytes / 1024) + " KB";
+  return bytes.toLocaleString() + " B";
 }
 function formatSize(b: number) { if (!b) return ""; return b < 1024 ? `${b}B` : b < 1048576 ? `${(b/1024).toFixed(1)}KB` : `${(b/1048576).toFixed(1)}MB`; }
 const sl: Record<string,string> = { quarantined:"等待扫描",scanning:"扫描中",rejected:"已拒绝",stored:"已存储",compatibility_check:"检测中",converting:"转PDF中",preview_ready:"可预览",preview_warning:"可预览(警告)",user_confirmed:"已确认",ready:"就绪",ready_with_warning:"就绪(警告)",failed:"失败" };
 const sc: Record<string,string> = { quarantined:"info",scanning:"warning",rejected:"danger",stored:"success",preview_ready:"",preview_warning:"warning",user_confirmed:"success",ready:"success",failed:"danger",converting:"warning" };
-function canConfirm(s:string) { return ["preview_ready","preview_warning"].includes(s); }
 </script>
 
 <template>
@@ -261,13 +252,12 @@ function canConfirm(s:string) { return ["preview_ready","preview_warning"].inclu
             <p v-if="att.status === 'failed' && /\.docx?$/i.test(att.original_filename)" class="preview-help">Word 原件已保存，可重试预览或改传 Word 导出的 PDF。</p>
             <div class="att-actions">
               <button v-if="att.preview_status?.available" type="button" class="link-button" :aria-expanded="displayedFile === att.id"
-                @click="togglePreview(att.id)">{{ displayedFile === att.id ? '收起预览' : '预览 PDF' }}</button>
-              <button v-if="isEditable && att.preview_status?.available && canConfirm(att.status)" class="link-button" :disabled="busy" @click="confirmPreview(att)">确认预览</button>
-              <button v-if="isEditable && !att.preview_status?.available && ['stored','failed'].includes(att.status)" class="link-button" :disabled="busy" @click="retryPreview(att)">重新生成预览</button>
-              <a v-if="!['uploading','quarantined','scanning','rejected'].includes(att.status)" class="link-button" :href="`/api/v1/attachments/${att.id}/download`">下载原件</a>
+                @click="togglePreview(att.id)">{{ displayedFile === att.id ? '收起预览' : '预览' }}</button>
+              <button v-if="isEditable && !att.preview_status?.available && ['stored','failed'].includes(att.status)" class="link-button" :disabled="busy" @click="retryPreview(att)">重试预览</button>
+              <a v-if="!['uploading','quarantined','scanning','rejected'].includes(att.status)" class="link-button" :href="`/api/v1/attachments/${att.id}/download`">下载</a>
               <button v-if="isEditable" class="link-button" :disabled="busy" @click="chooseReplacement(att)">替换</button>
               <button v-if="isEditable" class="link-button danger" :disabled="busy" @click="removeAttachment(att)">删除</button>
-              <el-radio v-if="isEditable && available.length > 1 && att.preview_status?.available" v-model="selectedId" :value="att.id" :disabled="busy">周报主文件</el-radio>
+              <el-radio v-if="isEditable && available.length > 1 && att.preview_status?.available" v-model="selectedId" :value="att.id" :disabled="busy">设为主文件</el-radio>
             </div>
           </article>
         </div>

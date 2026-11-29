@@ -177,3 +177,30 @@ def test_smtp_transport_delivers_a_private_link(settings):
     assert len(messages) == 1
     assert messages[0]["To"] == "local@example.test"
     assert "https://weekly.example.test/reports/current" in messages[0].get_content()
+
+
+@freeze_time("2026-11-15 10:05:00Z")
+def test_admin_can_customize_reminder_email_template(client):
+    admin = account("tpl-admin", role="admin")
+    member = account("tpl-member")
+    client.force_login(admin)
+
+    current = client.get("/api/v1/admin/config/integrations").json()["mail"]
+    resp = client.patch(
+        "/api/v1/admin/config/integrations",
+        {
+            "section": "mail",
+            "version": current["version"],
+            "values": {
+                "subject_template": "【课题组周报】{year}年第{week}周提交提醒",
+                "body_template": "Hi {name}：\n请记得在 {deadline} 前提交周报。\n入口：{link}",
+            },
+        },
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert send_weekly_reminders() == 2
+    sent = next(m for m in mail.outbox if m.to == [member.email])
+    assert sent.subject == "【课题组周报】2026年第46周提交提醒"
+    assert "Hi tpl-member：" in sent.body
+    assert "入口：https://weekly.example.test/reports/current" in sent.body

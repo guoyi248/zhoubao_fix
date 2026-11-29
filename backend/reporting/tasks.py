@@ -51,7 +51,7 @@ def send_weekly_reminders():
                 member = eligible.filter(pk=user_id).first()
                 if receipt.sent_at or not member or timezone.now() >= period.deadline:
                     continue
-                subject, body = reminder_message(period, member.display_name, config["site_url"])
+                subject, body = reminder_message(period, member.display_name, config["site_url"], config)
                 message = EmailMessage(
                     subject, body, config["from_email"], [member.email], connection=connection,
                     headers={"Message-ID": f"<weekly-{period.pk}-{user_id}@weekly-report.local>"},

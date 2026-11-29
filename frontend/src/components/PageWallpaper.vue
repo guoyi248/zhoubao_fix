@@ -19,13 +19,31 @@ const visible = ref(!document.hidden);
 const failed = ref(false);
 const shouldPlay = computed(() => !!media.value.video && visible.value && !props.paused && !props.reduced && !failed.value);
 const requested = ref(false);
+let deferTimer: ReturnType<typeof setTimeout> | undefined;
 
 function syncVisibility() { visible.value = !document.hidden; }
 function showPoster() {
   failed.value = true;
   emit("unavailable");
 }
-watch(shouldPlay, (play) => { if (play) requested.value = true; }, { immediate: true });
+function scheduleVideoLoad() {
+  if (requested.value || deferTimer !== undefined) return;
+  // 延迟加载大体积背景视频，避免在首屏与 JS/API 请求抢占带宽
+  const delay = () => {
+    deferTimer = window.setTimeout(() => {
+      deferTimer = undefined;
+      if (shouldPlay.value) requested.value = true;
+    }, 1200);
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(delay, { timeout: 2000 });
+  } else {
+    delay();
+  }
+}
+watch(shouldPlay, (play) => {
+  if (play) scheduleVideoLoad();
+}, { immediate: true });
 watch([video, shouldPlay], ([el, play], _, cleanup) => {
   if (!el) return;
   if (!play) { el.pause(); return; }
@@ -39,7 +57,10 @@ watch([video, shouldPlay], ([el, play], _, cleanup) => {
   });
 }, { flush: "post" });
 onMounted(() => document.addEventListener("visibilitychange", syncVisibility));
-onUnmounted(() => document.removeEventListener("visibilitychange", syncVisibility));
+onUnmounted(() => {
+  if (deferTimer !== undefined) clearTimeout(deferTimer);
+  document.removeEventListener("visibilitychange", syncVisibility);
+});
 </script>
 
 <template>

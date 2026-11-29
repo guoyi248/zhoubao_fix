@@ -49,6 +49,11 @@ const routes = [
     component: () => import("@/views/admin/AllReportsView.vue"),
   },
   {
+    path: "/admin/progress",
+    name: "member-progress",
+    component: () => import("@/views/admin/MemberProgressView.vue"),
+  },
+  {
     path: "/admin/meetings/:id",
     name: "meeting-mode",
     component: () => import("@/views/admin/MeetingModeView.vue"),
@@ -78,7 +83,15 @@ router.beforeEach(async (to) => {
   if (to.name === "login" || to.name === "activate") return;
   const store = useUserStore();
   const adminPage = to.path.startsWith("/admin/");
-  if (!store.isAuthenticated || adminPage) await store.fetchMe();
+  if (!store.isAuthenticated) {
+    await store.fetchMe();
+  } else if (adminPage && !store.isSessionFresh(60_000)) {
+    // 60 秒内已核验过身份时直接放行，超过则后台静默复核，避免切页白等
+    void store.fetchMe().then(() => {
+      if (!store.isAuthenticated) void router.replace({ name: "login", query: { next: to.fullPath } });
+      else if (adminPage && !store.isAdmin) void router.replace({ name: "dashboard" });
+    });
+  }
   if (!store.isAuthenticated) return { name: "login", query: { next: to.fullPath }, replace: true };
   if (adminPage && !store.isAdmin) return { name: "dashboard", replace: true };
 });
