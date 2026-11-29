@@ -133,6 +133,9 @@ class TestAttachmentUpload:
         path = "/api/v1/attachments/" + attachment["id"] + "/presentation-pages/"
         first = api_client.get(path + "1")
         assert first.status_code == 200 and first.content.startswith(b"\x89PNG")
+        first_webp = api_client.get(path + "1?fmt=webp")
+        assert first_webp.status_code == 200 and first_webp["Content-Type"] == "image/webp"
+        assert first_webp.content[:4] == b"RIFF" and first_webp.content[8:12] == b"WEBP"
         assert first["X-Page-Count"] == "2"
         assert int(first["X-Page-Height"]) > int(first["X-Page-Width"])
         assert api_client.get(path + "1", HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 304

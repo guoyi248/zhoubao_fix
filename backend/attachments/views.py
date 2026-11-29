@@ -8,6 +8,7 @@
 - 重试失败任务
 """
 
+import logging
 from contextlib import closing
 
 from django.conf import settings
@@ -235,7 +236,7 @@ def presentation_page(request, attachment_id, page):
     if not source:
         return Response({"message": "这份附件没有可展示的预览"}, status=404)
     pdf_digest = attachment.source_sha256 if is_pdf(attachment.detected_mime) else attachment.ready_preview.output_sha256
-    req_fmt = (request.query_params.get("format") or "").lower()
+    req_fmt = (request.query_params.get("fmt") or "").lower()
     use_webp = req_fmt == "webp" or (req_fmt != "png" and "image/webp" in request.META.get("HTTP_ACCEPT", ""))
     ext = "webp" if use_webp else "png"
     content_type = "image/webp" if use_webp else "image/png"
@@ -295,7 +296,6 @@ def presentation_page(request, attachment_id, page):
                                 ContentType="application/json",
                             )
                         except Exception:
-                            import logging
                             logging.getLogger(__name__).warning(
                                 "Failed to cache presentation page %s for %s", page, attachment_id)
                     response = HttpResponse(img_bytes, content_type=content_type)

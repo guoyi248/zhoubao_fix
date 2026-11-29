@@ -28,7 +28,7 @@ const maxCachedDocs = 12;
 export async function prefetchPresentationFirstPage(attachmentId: string | null) {
   if (!attachmentId || firstPageCache.has(attachmentId)) return;
   try {
-    const { data, headers } = await api.get<Blob>(`/attachments/${attachmentId}/presentation-pages/1?format=webp`, {
+    const { data, headers } = await api.get<Blob>(`/attachments/${attachmentId}/presentation-pages/1?fmt=webp`, {
       responseType: "blob",
     });
     const count = Number(headers["x-page-count"]);
@@ -114,7 +114,7 @@ watch(viewport, (reader, _, cleanup) => {
   cleanup(() => reader.removeEventListener("wheel", zoomWithWheel));
 }, { flush: "post" });
 function pagePath(page: number) {
-  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page + "?format=webp";
+  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page + "?fmt=webp";
 }
 watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
   const request = new AbortController();
