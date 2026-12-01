@@ -135,6 +135,7 @@ class TestAttachmentUpload:
         assert first.status_code == 200 and first.content.startswith(b"\x89PNG")
         first_webp = api_client.get(path + "1?fmt=webp")
         assert first_webp.status_code == 200 and first_webp["Content-Type"] == "image/webp"
+        assert first_webp["Cache-Control"] == "private, max-age=7200"
         assert first_webp.content[:4] == b"RIFF" and first_webp.content[8:12] == b"WEBP"
         assert first["X-Page-Count"] == "2"
         assert int(first["X-Page-Height"]) > int(first["X-Page-Width"])

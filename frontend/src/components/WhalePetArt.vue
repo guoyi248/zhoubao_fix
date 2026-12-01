@@ -1,128 +1,169 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { petActions, type PetActionId, type PetActionRequest } from "./whalePetActions";
+import { computed, onMounted, ref, watch } from "vue";
+import idlePose from "@/assets/pet/idle-pose.webp";
+import { PET_ANIMATIONS, type PetAnimKey } from "@/components/whalePetActions";
 
-const props = defineProps<{ thinking?: boolean; actionRequest?: PetActionRequest | null }>();
-const autoActions: PetActionId[] = ["snack", "dance", "play", "lion"];
-const idleDurationMs = 10_000;
-const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-const canAnimate = ref(!preference.matches && !document.hidden);
-type Motion = PetActionId | "idle";
-const current = ref<Motion>(canAnimate.value ? (props.thinking ? "think" : "snack") : "idle");
-let serial = 0;
-let autoIndex = 0;
-let timer: number | undefined;
+const props = defineProps<{
+  anim: PetAnimKey;
+  facingLeft?: boolean;
+  tiltDeg?: number;
+  squash?: "none" | "click" | "land" | "drag";
+}>();
 
-function frameFor(id: Motion, animated: boolean) {
-  let name: string = id;
-  if (!animated) name += "-pose";
-  else if (id === "lion") name = "lion-dance";
-  const url = new URL(`../assets/pet/${name}.webp`, import.meta.url);
-  const key = ++serial;
-  if (animated) url.hash = `take-${key}`;
-  return { key, id, animated, src: url.href };
-}
-type Frame = ReturnType<typeof frameFor>;
-const shown = shallowRef(frameFor("idle", false));
-const incoming = shallowRef<Frame | null>(canAnimate.value ? frameFor(current.value, true) : null);
-const layers = computed(() => incoming.value ? [shown.value, incoming.value] : [shown.value]);
+const emit = defineEmits<{ ended: [anim: PetAnimKey] }>();
 
-function clearTimer() {
-  window.clearTimeout(timer);
-  timer = undefined;
+// Safari 不支持 VP9 Alpha 透明 WebM，自动降级静态形象
+const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
+const videoFailed = ref(false);
+const useVideo = computed(() => !isSafari && !videoFailed.value);
+
+// 双缓冲 <video> 槽位：新动画首帧就绪后再无缝切换，彻底消除闪烁、黑帧与旧图串场
+const slots = ref<Array<{ src: string; loop: boolean; anim: PetAnimKey }>>([
+  { src: PET_ANIMATIONS.idle.src, loop: true, anim: "idle" },
+  { src: "", loop: true, anim: "idle" },
+]);
+const activeSlot = ref<0 | 1>(0);
+const videoEls = ref<Array<HTMLVideoElement | null>>([null, null]);
+
+function setVideoRef(index: 0 | 1, el: unknown) {
+  videoEls.value[index] = el instanceof HTMLVideoElement ? el : null;
 }
-function play(id: Motion) {
-  clearTimer();
-  current.value = id;
-  incoming.value = frameFor(id, canAnimate.value);
-  if (id !== "idle") {
-    const index = autoActions.indexOf(id);
-    if (index >= 0) autoIndex = index;
-  }
+
+function playSlot(index: 0 | 1) {
+  const el = videoEls.value[index];
+  if (!el) return;
+  try { el.currentTime = 0; } catch { /* ignore */ }
+  void el.play().catch(() => { /* autoplay policy */ });
 }
-function schedule(frame: Frame) {
-  clearTimer();
-  if (!canAnimate.value) return;
-  if (frame.id === "idle") {
-    if (!props.thinking) timer = window.setTimeout(() => play(autoActions[(autoIndex + 1) % autoActions.length]!), idleDurationMs);
+
+watch(() => props.anim, (nextAnim) => {
+  if (!useVideo.value) return;
+  const spec = PET_ANIMATIONS[nextAnim] || PET_ANIMATIONS.idle;
+  const current = slots.value[activeSlot.value]!;
+  if (current.src === spec.src) {
+    current.anim = nextAnim;
+    current.loop = spec.loop;
+    playSlot(activeSlot.value);
     return;
   }
-  const action = petActions.find(action => action.id === frame.id)!;
-  timer = window.setTimeout(() => play("idle"), frame.animated ? action.durationMs : 1600);
-}
-async function showFrame(frame: Frame, event: Event) {
-  if (incoming.value !== frame) return;
-  const image = event.currentTarget as HTMLImageElement;
-  try {
-    await image.decode();
-  } catch {
-    failedFrame(frame);
-    return;
-  }
-  if (incoming.value !== frame) return;
-  // Commit the initial opacity even when the browser serves the image from memory.
-  image.getBoundingClientRect();
-  shown.value = frame;
-  incoming.value = null;
-  schedule(frame);
-}
-function failedFrame(frame: Frame) {
-  if (incoming.value !== frame) return;
-  if (frame.animated) {
-    incoming.value = frameFor(frame.id, false);
-  } else {
-    incoming.value = null;
-    schedule(frame);
-  }
-}
-function syncPlayback() {
-  const active = !preference.matches && !document.hidden;
-  if (active === canAnimate.value) return;
-  canAnimate.value = active;
-  clearTimer();
-  if (active) play("idle");
-  else {
-    current.value = "idle";
-    shown.value = frameFor("idle", false);
-    incoming.value = null;
-  }
-}
-watch(() => props.thinking, thinking => {
-  if (thinking) play("think");
-  else if (current.value === "think") play("idle");
-  else if (current.value === "idle" && !incoming.value) schedule(shown.value);
+  const standby: 0 | 1 = activeSlot.value === 0 ? 1 : 0;
+  slots.value[standby] = { src: spec.src, loop: spec.loop, anim: nextAnim };
 });
-watch(() => props.actionRequest, request => { if (request) play(request.id); });
+
+function onLoadedData(index: 0 | 1) {
+  if (index !== activeSlot.value && slots.value[index]!.src) {
+    activeSlot.value = index;
+    const prev: 0 | 1 = index === 0 ? 1 : 0;
+    videoEls.value[prev]?.pause();
+  }
+  playSlot(index);
+}
+
+function onEnded(index: 0 | 1) {
+  if (index !== activeSlot.value) return;
+  const slot = slots.value[index]!;
+  if (!slot.loop) {
+    emit("ended", slot.anim);
+  }
+}
+
+function onError(index: 0 | 1) {
+  if (index === activeSlot.value && slots.value[index]!.src === PET_ANIMATIONS.idle.src) {
+    videoFailed.value = true;
+  }
+}
+
 onMounted(() => {
-  preference.addEventListener("change", syncPlayback);
-  document.addEventListener("visibilitychange", syncPlayback);
+  if (useVideo.value) playSlot(0);
 });
-onBeforeUnmount(() => {
-  incoming.value = null;
-  clearTimer();
-  preference.removeEventListener("change", syncPlayback);
-  document.removeEventListener("visibilitychange", syncPlayback);
+
+const poseStyle = computed(() => {
+  const parts: string[] = [];
+  if (props.facingLeft) parts.push("scaleX(-1)");
+  if (props.tiltDeg) parts.push(`rotate(${props.tiltDeg.toFixed(1)}deg)`);
+  return parts.length ? { transform: parts.join(" ") } : undefined;
 });
 </script>
 
 <template>
-  <span class="pet-art" :class="{ 'still-only': !canAnimate }" :data-action="current" aria-hidden="true">
-    <TransitionGroup name="pet-blend" :css="canAnimate">
-      <img v-for="frame in layers" :key="frame.key" :src="frame.src" :data-action="frame.id" :data-take="frame.key"
-        class="pet-frame" :class="[frame.animated ? 'pet-motion' : 'pet-pose', { ready: shown === frame }]"
-        alt="" draggable="false" @load="showFrame(frame, $event)" @error="failedFrame(frame)" />
-    </TransitionGroup>
-  </span>
+  <div class="pet-pose-layer" :style="poseStyle">
+    <div class="pet-squash-layer" :class="squash && squash !== 'none' ? `squash-${squash}` : ''">
+      <template v-if="useVideo">
+        <video
+          v-for="idx in ([0, 1] as const)"
+          :key="idx"
+          :ref="el => setVideoRef(idx, el)"
+          class="pet-media"
+          :class="{ 'is-active': activeSlot === idx }"
+          :src="slots[idx]!.src || undefined"
+          :loop="slots[idx]!.loop"
+          muted
+          playsinline
+          disablepictureinpicture
+          preload="auto"
+          @loadeddata="onLoadedData(idx)"
+          @ended="onEnded(idx)"
+          @error="onError(idx)"
+        ></video>
+      </template>
+      <img v-else class="pet-media is-active" :src="idlePose" alt="大肥鱼桌宠" draggable="false" />
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.pet-art { display:block; position:relative; isolation:isolate; }
-.pet-frame {
-  position:absolute; inset:0; width:100%; height:100%; object-fit:contain; object-position:center bottom;
-  user-select:none; opacity:0; mix-blend-mode:plus-lighter; transition:opacity 240ms ease-in-out;
+.pet-pose-layer {
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
 }
-.pet-frame.ready { opacity:1; }
-.pet-frame.pet-blend-leave-to { opacity:0; }
-.still-only .pet-frame { transition:none; }
-@media (prefers-reduced-motion:reduce) { .pet-frame { transition:none; } }
+.pet-squash-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  pointer-events: none;
+}
+.pet-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  filter: drop-shadow(0 6px 12px rgb(16 42 32 / 18%));
+}
+.pet-media.is-active {
+  opacity: 1;
+}
+.squash-click {
+  animation: pet-bounce 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.squash-land {
+  animation: pet-land 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.squash-drag {
+  animation: pet-stretch 0.22s ease-out forwards;
+}
+@keyframes pet-bounce {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.09, 0.91); }
+  62% { transform: scale(0.96, 1.05); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes pet-land {
+  0% { transform: scale(0.97, 1.03); }
+  40% { transform: scale(1.1, 0.9); }
+  75% { transform: scale(0.98, 1.02); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes pet-stretch {
+  0% { transform: scale(1, 1); }
+  100% { transform: scale(0.95, 1.05); }
+}
 </style>

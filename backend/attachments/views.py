@@ -241,12 +241,12 @@ def presentation_page(request, attachment_id, page):
     ext = "webp" if use_webp else "png"
     content_type = "image/webp" if use_webp else "image/png"
 
-    fingerprint = f"present-v3:{source}:{pdf_digest}:{page}:{ext}"
+    fingerprint = f"present-v4:{source}:{pdf_digest}:{page}:{ext}"
     etag = quote_etag(sha256(fingerprint.encode()).hexdigest())
     response = get_conditional_response(request, etag=etag)
     if response is None:
-        img_key = f"presentation-pages/{pdf_digest}/p{page}.{ext}"
-        meta_key = f"presentation-pages/{pdf_digest}/p{page}.json"
+        img_key = f"presentation-pages/v4/{pdf_digest}/p{page}.{ext}"
+        meta_key = f"presentation-pages/v4/{pdf_digest}/p{page}.json"
         cached_img = None
         cached_meta = None
         if pdf_digest:
@@ -271,12 +271,12 @@ def presentation_page(request, attachment_id, page):
                     if not 1 <= page <= document.page_count:
                         return Response({"message": "页码不存在"}, status=404)
                     sheet = document[page - 1]
-                    scale = min(1800 / max(sheet.rect.width, 1), 2400 / max(sheet.rect.height, 1))
+                    scale = min(1360 / max(sheet.rect.width, 1), 1920 / max(sheet.rect.height, 1))
                     pixmap = sheet.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
                     if use_webp:
                         pil_img = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
                         buf = io.BytesIO()
-                        pil_img.save(buf, format="WEBP", quality=85, method=4)
+                        pil_img.save(buf, format="WEBP", quality=75, method=4)
                         img_bytes = buf.getvalue()
                     else:
                         img_bytes = pixmap.tobytes("png")
@@ -307,7 +307,7 @@ def presentation_page(request, attachment_id, page):
             except (fitz.FileDataError, RuntimeError, ValueError):
                 return Response({"message": "该 PDF 无法渲染，请打开原文件查看"}, status=422)
     response["ETag"] = etag
-    response["Cache-Control"] = "private, max-age=300"
+    response["Cache-Control"] = "private, max-age=7200"
     patch_vary_headers(response, ["Cookie", "Accept"])
     return response
 

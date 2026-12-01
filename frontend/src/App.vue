@@ -3,10 +3,12 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from "vue-router";
 import {
   Calendar, EditPen, Files, Lock, DataAnalysis, Grid, User, Tickets, Message, Reading,
-  MagicStick, VideoCamera, VideoPlay, VideoPause, Expand, Fold, Close, SwitchButton, Setting,
+  MagicStick, VideoCamera, Expand, Fold, Close, SwitchButton, Setting,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
+import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { useUserStore } from "@/stores/user";
+import { useBrandingStore } from "@/stores/branding";
 import { enterPresentationFullscreen } from "@/utils/presentation";
 import PageWallpaper from "@/components/PageWallpaper.vue";
 
@@ -17,6 +19,7 @@ let petTimer: ReturnType<typeof setTimeout> | undefined;
 const route = useRoute();
 const router = useRouter();
 const store = useUserStore();
+const branding = useBrandingStore();
 const mobileOpen = ref(false);
 const menuButton = ref<HTMLButtonElement>();
 const closeButton = ref<HTMLButtonElement>();
@@ -25,26 +28,6 @@ const workspace = ref<HTMLElement>();
 const desktop = window.matchMedia("(min-width:781px)");
 const isDesktop = ref(desktop.matches);
 const compact = ref(false);
-const wallpaper = computed(() => {
-  if (["dashboard", "current-report", "private-plans"].includes(String(route.name))) return "workspace";
-  if (["my-reports", "admin-reports"].includes(String(route.name))) return "team";
-  return "forest";
-});
-const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-const reducedMotion = ref(motionPreference.matches);
-function syncMotion() { reducedMotion.value = motionPreference.matches; }
-onMounted(() => motionPreference.addEventListener("change", syncMotion));
-onUnmounted(() => motionPreference.removeEventListener("change", syncMotion));
-const wallpaperPaused = ref(false);
-const wallpaperUnavailable = ref(false);
-watch(wallpaper, () => { wallpaperUnavailable.value = false; });
-const showPlayback = computed(() => wallpaper.value !== "forest" && !reducedMotion.value && !wallpaperUnavailable.value);
-const playbackLabel = computed(() => wallpaperPaused.value ? "播放动态壁纸" : "暂停动态壁纸");
-try { wallpaperPaused.value = localStorage.getItem("weekly.wallpaperPaused") === "1"; } catch { /* Private browsing. */ }
-function toggleWallpaper() {
-  wallpaperPaused.value = !wallpaperPaused.value;
-  try { localStorage.setItem("weekly.wallpaperPaused", wallpaperPaused.value ? "1" : "0"); } catch { /* Session only. */ }
-}
 try { compact.value = localStorage.getItem("weekly.compactNav") === "1"; } catch { /* Storage can be disabled. */ }
 function toggleCompact() {
   compact.value = !compact.value;
@@ -107,6 +90,7 @@ function navClick(event: MouseEvent, path: string) {
   if (mobileOpen.value && route.path === path) closeMenu();
 }
 onMounted(() => {
+  void branding.load();
   desktop.addEventListener("change", onLayoutChange);
   // 首屏稳定后再挂载桌宠动图，避免与业务数据争抢带宽
   petTimer = window.setTimeout(() => { petReady.value = true; }, 1500);
@@ -121,10 +105,10 @@ async function logout() {
 }
 </script>
 <template>
+  <el-config-provider :locale="zhCn">
   <router-view v-if="!route.name || ['login','activate','meeting-mode','presentation'].includes(String(route.name))" />
   <div v-else class="shell" :class="{compact:compact && isDesktop}" @keydown.esc="mobileOpen && closeMenu()">
-    <PageWallpaper :key="wallpaper" :scene="wallpaper" :paused="wallpaperPaused" :reduced="reducedMotion"
-      @blocked="wallpaperPaused = true" @unavailable="wallpaperUnavailable = true" />
+    <PageWallpaper />
     <a class="skip-link" href="#workspace" @click.prevent="workspace?.focus()">跳到正文</a>
     <Transition name="scrim">
       <div v-if="mobileOpen" class="nav-scrim" aria-hidden="true" @click="closeMenu"></div>
@@ -132,7 +116,7 @@ async function logout() {
     <aside id="primary-rail" ref="rail" class="rail" :class="{opened:mobileOpen}" :inert="!isDesktop && !mobileOpen"
       :role="mobileOpen ? 'dialog' : undefined" :aria-modal="mobileOpen || undefined" aria-label="工作区导航" @keydown.tab="keepMenuFocus">
       <div class="rail-head">
-        <router-link to="/" class="wordmark" aria-label="周报空间首页" @click="navClick($event, '/')"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">周报空间</span></router-link>
+        <router-link to="/" class="wordmark" :aria-label="branding.siteName + '首页'" @click="navClick($event, '/')"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">{{ branding.siteName }}</span></router-link>
         <button class="icon-button rail-toggle" type="button" aria-controls="primary-links" :aria-expanded="!compact"
           :title="compact ? '展开侧栏' : '收起侧栏'" :aria-label="compact ? '展开侧栏' : '收起侧栏'" @click="toggleCompact"><el-icon><component :is="compact ? Expand : Fold" /></el-icon></button>
         <button ref="closeButton" class="icon-button rail-close" type="button" aria-label="关闭菜单" @click="closeMenu"><el-icon><Close /></el-icon></button>
@@ -148,10 +132,6 @@ async function logout() {
           </router-link>
         </section>
       </nav>
-      <button v-if="showPlayback && isDesktop" class="wallpaper-control" type="button" :aria-label="playbackLabel"
-        :title="playbackLabel" @click="toggleWallpaper">
-        <el-icon><component :is="wallpaperPaused ? VideoPlay : VideoPause" /></el-icon><span class="nav-label">{{ playbackLabel }}</span>
-      </button>
       <div class="rail-user">
         <span class="avatar" :title="store.user?.display_name">{{ store.user?.display_name.charAt(0) || '我' }}</span>
         <div><strong>{{ store.user?.display_name }}</strong><small>{{ store.isAdmin ? '管理员' : '普通用户' }}</small></div>
@@ -161,12 +141,11 @@ async function logout() {
     <main id="workspace" ref="workspace" tabindex="-1" class="workspace scenic" :inert="mobileOpen || undefined">
       <header class="topline">
         <button ref="menuButton" class="icon-button menu-toggle" type="button" aria-label="打开导航" aria-controls="primary-rail" :aria-expanded="mobileOpen" @click="openMenu"><el-icon><Expand /></el-icon></button>
-        <span class="wordmark"><span class="brand-mark" aria-hidden="true"></span>周报空间</span>
-        <button v-if="showPlayback && !isDesktop" class="icon-button mobile-playback" type="button" :title="playbackLabel"
-          :aria-label="playbackLabel" @click="toggleWallpaper"><el-icon><component :is="wallpaperPaused ? VideoPlay : VideoPause" /></el-icon></button>
+        <span class="wordmark"><span class="brand-mark" aria-hidden="true"></span>{{ branding.siteName }}</span>
       </header>
       <div :key="route.path" class="surface"><router-view /></div>
     </main>
     <WhalePet v-if="store.user && petReady" :key="store.user.id" :inert="mobileOpen || undefined" />
   </div>
+  </el-config-provider>
 </template>

@@ -23,7 +23,22 @@ interface CachedFirstPage {
 }
 // 组会来回切换成员时直接命中首页缓存，避免重复请求与闪烁
 const firstPageCache = new Map<string, CachedFirstPage>();
-const maxCachedDocs = 12;
+const maxCachedDocs = 60;
+const warmedImageUrls = new Set<string>();
+
+function preloadImageUrl(url: string): Promise<void> {
+  if (warmedImageUrls.has(url)) return Promise.resolve();
+  return new Promise(resolve => {
+    const img = new Image();
+    const done = () => resolve();
+    img.onload = () => {
+      warmedImageUrls.add(url);
+      resolve();
+    };
+    img.onerror = done;
+    img.src = url;
+  });
+}
 
 export async function prefetchPresentationFirstPage(attachmentId: string | null) {
   if (!attachmentId || firstPageCache.has(attachmentId)) return;
@@ -52,6 +67,17 @@ export async function prefetchPresentationFirstPage(attachmentId: string | null)
     // 预加载失败静默忽略，切到该成员时按正常流程加载
   }
 }
+
+export async function prefetchPresentationPages(attachmentId: string | null, extraPages = 2) {
+  if (!attachmentId) return;
+  await prefetchPresentationFirstPage(attachmentId);
+  const cached = firstPageCache.get(attachmentId);
+  if (!cached || cached.count <= 1 || extraPages <= 0) return;
+  const lastPage = Math.min(cached.count, 1 + extraPages);
+  for (let p = 2; p <= lastPage; p++) {
+    await preloadImageUrl(`/api/v1/attachments/${attachmentId}/presentation-pages/${p}?fmt=webp`);
+  }
+}
 </script>
 
 <script setup lang="ts">
@@ -72,6 +98,7 @@ const visible = ref(0);
 const loading = ref(false);
 const failed = ref(false);
 const failedPages = ref<number[]>([]);
+const pageRetryCounts = ref<Record<number, number>>({});
 const retry = ref(0);
 const tail = ref<HTMLElement>();
 const viewport = ref<HTMLElement>();
@@ -80,6 +107,19 @@ const original = computed(() => "/api/v1/attachments/" + props.attachmentId + "/
 function rememberPage(page: number, event: Event) {
   const image = event.currentTarget as HTMLImageElement;
   if (image.naturalHeight) pageAspects.value[page] = image.naturalWidth / image.naturalHeight;
+}
+function onPageImageError(page: number) {
+  const tried = pageRetryCounts.value[page] ?? 0;
+  if (tried < 1) {
+    // 弱网偶发超时自动静默重试 1 次
+    window.setTimeout(() => {
+      pageRetryCounts.value = { ...pageRetryCounts.value, [page]: tried + 1 };
+    }, 800);
+    return;
+  }
+  if (!failedPages.value.includes(page)) {
+    failedPages.value.push(page);
+  }
 }
 async function zoomWithWheel(event: WheelEvent) {
   if (!event.ctrlKey) return;
@@ -114,7 +154,8 @@ watch(viewport, (reader, _, cleanup) => {
   cleanup(() => reader.removeEventListener("wheel", zoomWithWheel));
 }, { flush: "post" });
 function pagePath(page: number) {
-  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page + "?fmt=webp";
+  const retryCount = pageRetryCounts.value[page] ?? 0;
+  return "/attachments/" + props.attachmentId + "/presentation-pages/" + page + "?fmt=webp" + (retryCount > 0 ? "&_r=" + retryCount : "");
 }
 watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
   const request = new AbortController();
@@ -125,6 +166,7 @@ watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
   pageAspects.value = {};
   viewport.value?.scrollTo(0, 0);
   failedPages.value = [];
+  pageRetryCounts.value = {};
   failed.value = false;
   if (!id) {
     loading.value = false;
@@ -135,13 +177,13 @@ watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
     pageCount.value = cached.count;
     width.value = cached.width;
     height.value = cached.height;
-    visible.value = Math.min(cached.count, 5);
+    visible.value = Math.min(cached.count, 3);
     firstPage.value = cached.url;
     loading.value = false;
     return;
   }
   loading.value = true;
-  async function load() {
+  async function load(attempt = 0) {
     try {
       const {data, headers} = await api.get<Blob>(pagePath(1), { responseType: "blob", signal: request.signal });
       if (request.signal.aborted) return;
@@ -166,9 +208,14 @@ watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
       pageCount.value = entry.count;
       width.value = entry.width;
       height.value = entry.height;
-      visible.value = Math.min(entry.count, 5);
+      visible.value = Math.min(entry.count, 3);
       firstPage.value = entry.url;
     } catch {
+      if (request.signal.aborted) return;
+      if (attempt < 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        if (!request.signal.aborted) return load(attempt + 1);
+      }
       if (!request.signal.aborted) failed.value = true;
     } finally {
       if (!request.signal.aborted) loading.value = false;
@@ -180,7 +227,7 @@ watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
 watch(tail, (element, _, cleanup) => {
   if (!element) return;
   const observer = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) visible.value = Math.min(pageCount.value, visible.value + 6);
+    if (entries.some(entry => entry.isIntersecting)) visible.value = Math.min(pageCount.value, visible.value + 4);
   }, { root: viewport.value, rootMargin: "1800px" });
   observer.observe(element);
   cleanup(() => observer.disconnect());
@@ -196,7 +243,7 @@ watch(tail, (element, _, cleanup) => {
         <div v-for="n in visible" :key="n" class="sheet" :style="{ '--aspect': pageAspects[n] || width / height }">
           <p v-if="failedPages.includes(n)" class="reader-message">第 {{ n }} 页加载失败。<button class="link-button" @click="retry++">重新加载</button> · <a :href="original" target="_blank" rel="noopener">打开 PDF</a></p>
           <img v-else :src="n === 1 ? firstPage : '/api/v1'+pagePath(n)" :alt="author+'的周报，第 '+n+' 页，共 '+pageCount+' 页'"
-            :width="width" :height="height" :loading="n===1 ? 'eager' : 'lazy'" @load="rememberPage(n, $event)" @error="failedPages.push(n)" />
+            :width="width" :height="height" :loading="n===1 ? 'eager' : 'lazy'" @load="rememberPage(n, $event)" @error="onPageImageError(n)" />
         </div>
         <div v-if="visible<pageCount" :key="'tail-'+visible" ref="tail" aria-hidden="true"></div>
       </div>

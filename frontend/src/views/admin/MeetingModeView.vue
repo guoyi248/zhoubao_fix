@@ -1,17 +1,33 @@
-<script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, FullScreen } from "@element-plus/icons-vue";
-import { ElMessage } from "element-plus";
-import api from "@/utils/api";
-import { enterPresentationFullscreen, exitPresentationFullscreen } from "@/utils/presentation";
-import type { Overview } from "@/utils/week";
-import PresentationDocument, { prefetchPresentationFirstPage } from "@/components/report/PresentationDocument.vue";
-
+<script lang="ts">
 interface Original {
   attachmentId: string | null;
   content: Record<string, unknown>;
 }
+// 跨次进入组会展示保留周报版本元数据，退出再进无需重复请求 /revisions/
+const revisionCache = new Map<string, Original>();
+const maxRevisionCache = 100;
+function rememberRevision(revisionId: string, original: Original) {
+  revisionCache.set(revisionId, original);
+  if (revisionCache.size > maxRevisionCache) {
+    const oldestKey = revisionCache.keys().next().value;
+    if (oldestKey) revisionCache.delete(oldestKey);
+  }
+}
+</script>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ArrowLeft, Download, FullScreen } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
+import api from "@/utils/api";
+import { enterPresentationFullscreen, exitPresentationFullscreen } from "@/utils/presentation";
+import type { Overview } from "@/utils/week";
+import PresentationDocument, {
+  prefetchPresentationFirstPage,
+  prefetchPresentationPages,
+} from "@/components/report/PresentationDocument.vue";
+
 interface Entry {
   name: string;
   reportId: string;
@@ -38,11 +54,19 @@ const fullscreen = ref(false);
 const nativeAvailable = !!document.fullscreenEnabled;
 const reload = ref(0);
 const retrySource = ref(0);
+const preloadingAll = ref(false);
+const preloadDone = ref(0);
+const preloadTotal = ref(0);
+let preloadRunId = 0;
 const current = computed(() => roster.value[selected.value]);
 
 watch(() => [route.name, route.params.id, route.query.period, route.query.revision, reload.value] as const, async ([name, id, period, revision], _, cleanup) => {
   const request = new AbortController();
   cleanup(() => request.abort());
+  preloadRunId++;
+  preloadingAll.value = false;
+  preloadDone.value = 0;
+  preloadTotal.value = 0;
   listLoading.value = true;
   listError.value = "";
   roster.value = [];
@@ -55,10 +79,11 @@ watch(() => [route.name, route.params.id, route.query.period, route.query.revisi
       if (request.signal.aborted) return;
       periodId.value = data.reporting_period_id;
       periodName.value = data.period_label;
-      roster.value = data.snapshots.map((s: Snapshot) => ({
-        name: s.member_name, reportId: s.report_id, revisionId: s.report_revision_id,
-        original: { attachmentId: s.confirmed_pdf_attachment_id, content: s.structured_content },
-      }));
+      roster.value = data.snapshots.map((s: Snapshot) => {
+        const original: Original = { attachmentId: s.confirmed_pdf_attachment_id, content: s.structured_content };
+        rememberRevision(s.report_revision_id, original);
+        return { name: s.member_name, reportId: s.report_id, revisionId: s.report_revision_id, original };
+      });
     } else {
       const { data } = await api.get<Overview>("/admin/reports/overview", {
         params: typeof period === "string" ? { period } : {}, signal: request.signal,
@@ -67,7 +92,10 @@ watch(() => [route.name, route.params.id, route.query.period, route.query.revisi
       periodId.value = data.period.id;
       periodName.value = data.period.iso_year + " 年 · 第 " + data.period.iso_week + " 周";
       roster.value = data.submitted.flatMap(r => r.current_revision_id ? [{
-        name: r.owner_name, reportId: r.id, revisionId: r.current_revision_id,
+        name: r.owner_name,
+        reportId: r.id,
+        revisionId: r.current_revision_id,
+        original: revisionCache.get(r.current_revision_id),
       }] : []);
     }
     if (typeof revision === "string") {
@@ -80,19 +108,63 @@ watch(() => [route.name, route.params.id, route.query.period, route.query.revisi
   }
 }, { immediate: true });
 
-async function prefetchNeighbor(index: number) {
+async function ensureEntryOriginal(entry: Entry, signal?: AbortSignal): Promise<Original | null> {
+  if (entry.original) return entry.original;
+  const cached = revisionCache.get(entry.revisionId);
+  if (cached) {
+    entry.original = cached;
+    return cached;
+  }
+  const { data } = await api.get("/admin/reports/" + entry.reportId + "/revisions/" + entry.revisionId, { signal });
+  if (signal?.aborted) return null;
+  const original: Original = {
+    attachmentId: data.confirmed_pdf_attachment_id,
+    content: data.structured_content_json,
+  };
+  rememberRevision(entry.revisionId, original);
+  entry.original = original;
+  return original;
+}
+
+async function prefetchNeighbor(index: number, extraPages = 2) {
   const neighbor = roster.value[index];
   if (!neighbor) return;
   try {
-    if (!neighbor.original) {
-      const { data } = await api.get("/admin/reports/" + neighbor.reportId + "/revisions/" + neighbor.revisionId);
-      neighbor.original = { attachmentId: data.confirmed_pdf_attachment_id, content: data.structured_content_json };
-    }
-    if (neighbor.original?.attachmentId) {
-      void prefetchPresentationFirstPage(neighbor.original.attachmentId);
+    const original = await ensureEntryOriginal(neighbor);
+    if (original?.attachmentId) {
+      if (extraPages > 0) void prefetchPresentationPages(original.attachmentId, extraPages);
+      else void prefetchPresentationFirstPage(original.attachmentId);
     }
   } catch {
     // 预取失败不影响当前展示
+  }
+}
+
+async function preloadAllReports() {
+  if (preloadingAll.value || roster.value.length === 0) return;
+  const runId = ++preloadRunId;
+  const entries = [...roster.value];
+  preloadingAll.value = true;
+  preloadDone.value = 0;
+  preloadTotal.value = entries.length;
+  // 低带宽环境串行预加载（每人前 2 页），避免并发抢占导致当前浏览卡顿
+  for (const entry of entries) {
+    if (runId !== preloadRunId) return;
+    try {
+      const original = await ensureEntryOriginal(entry);
+      if (runId !== preloadRunId) return;
+      if (original?.attachmentId) {
+        await prefetchPresentationPages(original.attachmentId, 1);
+      }
+    } catch {
+      // 单个成员预加载失败不阻断整体进度
+    } finally {
+      if (runId === preloadRunId) preloadDone.value++;
+    }
+  }
+  if (runId === preloadRunId) {
+    preloadingAll.value = false;
+    ElMessage.success(`已完成 ${preloadTotal.value} 份周报预加载（本地缓存有效期 2 小时）`);
   }
 }
 
@@ -103,16 +175,15 @@ watch(() => [current.value, retrySource.value] as const, async ([entry], _, clea
   if (!entry) return;
   if (!entry.original) {
     try {
-      const { data } = await api.get("/admin/reports/" + entry.reportId + "/revisions/" + entry.revisionId, { signal: request.signal });
-      if (!request.signal.aborted) entry.original = { attachmentId: data.confirmed_pdf_attachment_id, content: data.structured_content_json };
+      await ensureEntryOriginal(entry, request.signal);
     } catch (e: any) {
       if (!request.signal.aborted) sourceError.value = e.message || "周报原文加载失败";
       return;
     }
   }
   if (!request.signal.aborted) {
-    // 后台静默预加载下一位成员的周报元数据与首页，切换时秒开
-    void prefetchNeighbor(selected.value + 1);
+    // 低带宽下仅后台静默预加载下一位成员的首页，不与当前成员后续页抢带宽
+    void prefetchNeighbor(selected.value + 1, 0);
   }
 }, { immediate: true, flush: "post" });
 
@@ -142,6 +213,7 @@ onMounted(() => {
   document.addEventListener("keydown", shortcuts);
 });
 onUnmounted(() => {
+  preloadRunId++;
   document.removeEventListener("fullscreenchange", syncFullscreen);
   document.removeEventListener("keydown", shortcuts);
   void exitPresentationFullscreen();
@@ -157,6 +229,10 @@ onUnmounted(() => {
           :class="{active:i===selected}" :aria-current="i===selected ? 'true' : undefined" @click="choose(i)">{{ entry.name }}</button>
       </nav>
       <footer>
+        <button v-if="roster.length > 0" type="button" :disabled="preloadingAll" @click="preloadAllReports">
+          <el-icon><Download /></el-icon>
+          {{ preloadingAll ? `预加载中 ${preloadDone}/${preloadTotal}` : (preloadTotal > 0 && preloadDone === preloadTotal ? `已预加载 (${preloadTotal})` : '预加载全部') }}
+        </button>
         <button v-if="nativeAvailable" @click="toggleFullscreen"><el-icon><FullScreen /></el-icon>{{ fullscreen?'退出全屏':'浏览器全屏' }}</button>
         <button @click="leave"><el-icon><ArrowLeft /></el-icon>退出展示</button>
       </footer>

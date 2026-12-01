@@ -44,14 +44,17 @@ def csrf_token_view(request):
 
 # ── URL 路由 ──────────────────────────────────────────────
 from meetings import views as meetings_views
+from system_config import views as system_config_views
 
 urlpatterns = [
     # 健康检查
     path("health/live", health_live, name="health-live"),
     path("health/ready", health_ready, name="health-ready"),
 
-    # CSRF
+    # CSRF & 公开品牌外观
     path("api/v1/auth/csrf", csrf_token_view, name="auth-csrf"),
+    path("api/v1/branding/", system_config_views.public_branding_view, name="public-branding"),
+    path("api/v1/branding/wallpaper", system_config_views.public_wallpaper_view, name="public-wallpaper"),
 
     # API v1
     path("api/v1/knowledge/", include("knowledge.urls")),

@@ -1,11 +1,11 @@
 """
-登录图形验证码生成、一次性原子核验及多维度防暴力破解限流。
+登录滑块拼图验证码生成、一次性原子核验及多维度防暴力破解限流。
 
 安全特性：
-- 字符集排除易混字符（0/O/1/I/l），使用 secrets 真随机生成；
-- 验证码答案以 salted_hmac 哈希存储，不落明文；
+- 后端使用 Pillow 动态绘制风景几何底图与拼图缺口，随机目标 X/Y 坐标；
+- 目标坐标与挑战 ID 绑定 salted_hmac 签名存储，防篡改；
 - 无论校验成功或失败，单次请求内原子消费并删除，杜绝重放与并发复用；
-- 先验图形验证码再做 Argon2 密码比对，防止 CPU DoS；
+- 先验滑块验证码再做 Argon2 密码比对，防止 CPU DoS；
 - 按 IP、IP+账号、全局账号三维度防撞库与分布式爆破，数据库存储兼容多 Worker Gunicorn。
 """
 
@@ -17,10 +17,8 @@ import io
 import math
 import secrets
 from datetime import timedelta
-from functools import lru_cache
-from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -28,23 +26,10 @@ from django.utils.crypto import salted_hmac
 
 from .models import LoginCaptcha, LoginThrottle
 
-# 排除 0/O/1/I/l 等易混淆字符
-CAPTCHA_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-CAPTCHA_LENGTH = 4
-CAPTCHA_WIDTH = 140
-CAPTCHA_HEIGHT = 46
-
-_FONT_CANDIDATES = (
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
-    "C:/Windows/Fonts/arialbd.ttf",
-    "C:/Windows/Fonts/segoeuib.ttf",
-    "C:/Windows/Fonts/consolab.ttf",
-    "C:/Windows/Fonts/msyhbd.ttc",
-)
+SLIDER_WIDTH = 300
+SLIDER_HEIGHT = 136
+PIECE_SIZE = 48
+SLIDER_TOLERANCE = 6
 
 
 class CaptchaValidationError(Exception):
@@ -61,109 +46,136 @@ class LoginRateLimited(Exception):
         self.message = message
 
 
-@lru_cache(maxsize=4)
-def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for candidate in _FONT_CANDIDATES:
-        if Path(candidate).is_file():
-            try:
-                return ImageFont.truetype(candidate, size=size)
-            except OSError:
-                continue
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError:
-        return ImageFont.load_default()
-
-
 def _rand_int(low: int, high: int) -> int:
     return low + secrets.randbelow(high - low + 1)
 
 
-def _hash_code(captcha_id, code: str) -> str:
-    normalized = code.strip().upper()
-    return salted_hmac("accounts.login_captcha", f"{captcha_id}:{normalized}", algorithm="sha256").hexdigest()
+def _sign_target(captcha_id, target_x: int) -> str:
+    sig = salted_hmac("accounts.slider_captcha", f"{captcha_id}:{target_x}", algorithm="sha256").hexdigest()[:48]
+    return f"s:{target_x}:{sig}"
 
 
-def render_captcha_png(code: str) -> bytes:
-    """使用 Pillow 绘制带旋转字符、干扰曲线和轻微波形扭曲的 PNG 验证码。"""
-    width, height = CAPTCHA_WIDTH, CAPTCHA_HEIGHT
-    base = Image.new("RGBA", (width, height), (238, 246, 240, 255))
-    draw = ImageDraw.Draw(base)
+def _parse_and_verify_stored(captcha_id, stored: str) -> int | None:
+    parts = (stored or "").split(":")
+    if len(parts) != 3 or parts[0] != "s":
+        return None
+    try:
+        target_x = int(parts[1])
+    except ValueError:
+        return None
+    expected = _sign_target(captcha_id, target_x)
+    if not hmac.compare_digest(stored, expected):
+        return None
+    return target_x
 
-    # 柔和的浅绿渐变背景 + 细微噪点，贴合工作区视觉同时增加背景复杂度
-    for x in range(0, width, 2):
-        ratio = x / max(1, width - 1)
-        r = int(236 + 12 * ratio)
-        g = int(246 + 5 * ratio)
-        b = int(239 + 8 * ratio)
-        draw.line([(x, 0), (x, height)], fill=(r, g, b, 255), width=2)
 
-    for _ in range(95):
-        px = _rand_int(0, width - 1)
-        py = _rand_int(0, height - 1)
-        dot_color = (_rand_int(150, 205), _rand_int(175, 220), _rand_int(160, 205), 210)
-        draw.point((px, py), fill=dot_color)
+def _build_piece_mask(size: int) -> Image.Image:
+    """绘制带凹凸耳扣的拼图遮罩（RGBA alpha 通道）。"""
+    mask = Image.new("L", (size, size), 0)
+    draw = ImageDraw.Draw(mask)
+    pad = 8
+    body_r = 6
+    tab_r = 7
+    # 主体圆角方块
+    draw.rounded_rectangle((pad, pad, size - pad, size - pad), radius=body_r, fill=255)
+    # 顶部凸起圆耳
+    cx = size // 2
+    draw.ellipse((cx - tab_r, pad - tab_r + 1, cx + tab_r, pad + tab_r + 1), fill=255)
+    # 右侧凸起圆耳
+    cy = size // 2
+    draw.ellipse((size - pad - tab_r - 1, cy - tab_r, size - pad + tab_r - 1, cy + tab_r), fill=255)
+    # 左侧凹槽
+    draw.ellipse((pad - tab_r + 1, cy - tab_r, pad + tab_r + 1, cy + tab_r), fill=0)
+    return mask
 
-    # 背景干扰弧线/折线
-    for _ in range(3):
-        line_color = (_rand_int(130, 175), _rand_int(165, 200), _rand_int(145, 185), 180)
-        x0, y0 = _rand_int(0, 24), _rand_int(4, height - 4)
-        x1, y1 = _rand_int(width - 24, width), _rand_int(4, height - 4)
-        draw.line([(x0, y0), (x1, y1)], fill=line_color, width=_rand_int(1, 2))
 
-    # 逐字绘制并随机旋转、微调垂直位置
-    slot_width = (width - 20) // len(code)
-    palette = (
-        (24, 88, 59, 255),
-        (31, 78, 95, 255),
-        (46, 94, 52, 255),
-        (36, 62, 54, 255),
-        (68, 88, 44, 255),
+def _render_scene(width: int, height: int) -> Image.Image:
+    """生成轻量、清新且每次不同的风景几何底图。"""
+    palettes = (
+        # 森系青绿
+        ((216, 236, 224), (170, 212, 190), (88, 154, 126), (52, 114, 90), (248, 240, 210)),
+        # 晨雾湖蓝
+        ((215, 232, 242), (168, 204, 224), (84, 138, 174), (48, 96, 132), (255, 244, 218)),
+        # 暖阳苔绿
+        ((236, 236, 218), (194, 214, 176), (112, 152, 102), (68, 108, 72), (252, 230, 184)),
     )
-    for idx, ch in enumerate(code):
-        font = _load_font(_rand_int(26, 31))
-        char_layer = Image.new("RGBA", (42, 42), (0, 0, 0, 0))
-        char_draw = ImageDraw.Draw(char_layer)
-        bbox = char_draw.textbbox((0, 0), ch, font=font)
-        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        tx = (42 - tw) // 2 - bbox[0]
-        ty = (42 - th) // 2 - bbox[1]
-        color = palette[secrets.randbelow(len(palette))]
-        char_draw.text((tx, ty), ch, font=font, fill=color)
-        angle = _rand_int(-18, 18)
-        rotated = char_layer.rotate(angle, resample=Image.Resampling.BICUBIC, expand=False)
-        px = 10 + idx * slot_width + _rand_int(-2, 3)
-        py = _rand_int(0, 5)
-        base.alpha_composite(rotated, (px, py))
+    sky_top, sky_bot, hill1, hill2, sun_col = palettes[secrets.randbelow(len(palettes))]
+    img = Image.new("RGB", (width, height), sky_top)
+    draw = ImageDraw.Draw(img)
 
-    # 轻微水平正弦波扭曲（提高 OCR 门槛但保持人眼清晰）
-    rgb = base.convert("RGB")
-    warped = Image.new("RGB", (width, height), (242, 248, 243))
-    src = rgb.load()
-    dst = warped.load()
-    amp = 1.6 + secrets.randbelow(8) / 10.0
-    freq = 2 * math.pi / _rand_int(52, 72)
-    phase = secrets.randbelow(628) / 100.0
+    # 渐变天空
     for y in range(height):
-        shift = int(round(amp * math.sin(y * freq + phase)))
-        for x in range(width):
-            sx = min(max(x + shift, 0), width - 1)
-            dst[x, y] = src[sx, y]
+        t = y / max(1, height - 1)
+        r = int(sky_top[0] + (sky_bot[0] - sky_top[0]) * t)
+        g = int(sky_top[1] + (sky_bot[1] - sky_top[1]) * t)
+        b = int(sky_top[2] + (sky_bot[2] - sky_top[2]) * t)
+        draw.line([(0, y), (width, y)], fill=(r, g, b))
 
-    # 前景细干扰线与微弱平滑
-    overlay = ImageDraw.Draw(warped)
-    for _ in range(2):
-        pts = [
-            (_rand_int(2, 20), _rand_int(6, height - 6)),
-            (_rand_int(width // 3, width * 2 // 3), _rand_int(6, height - 6)),
-            (_rand_int(width - 20, width - 2), _rand_int(6, height - 6)),
-        ]
-        overlay.line(pts, fill=(_rand_int(75, 125), _rand_int(120, 160), _rand_int(95, 135)), width=1)
-    warped = warped.filter(ImageFilter.SMOOTH_MORE)
+    # 太阳/月亮光晕
+    sx = _rand_int(35, width - 35)
+    sy = _rand_int(20, 52)
+    sr = _rand_int(14, 22)
+    draw.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=sun_col)
 
-    buf = io.BytesIO()
-    warped.save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
+    # 远山与近山波浪
+    p1 = secrets.randbelow(628) / 100.0
+    p2 = secrets.randbelow(628) / 100.0
+    pts1 = [(0, height)]
+    pts2 = [(0, height)]
+    for x in range(0, width + 6, 6):
+        y1 = int(height * 0.56 + 14 * math.sin(x * 0.025 + p1) + 7 * math.cos(x * 0.055))
+        y2 = int(height * 0.72 + 12 * math.sin(x * 0.032 + p2) + 6 * math.cos(x * 0.07))
+        pts1.append((x, y1))
+        pts2.append((x, y2))
+    pts1.append((width, height))
+    pts2.append((width, height))
+    draw.polygon(pts1, fill=hill1)
+    draw.polygon(pts2, fill=hill2)
+
+    # 少量随机几何装饰（提升拼图纹理辨识度）
+    for _ in range(10):
+        cx = _rand_int(12, width - 12)
+        cy = _rand_int(12, height - 12)
+        rad = _rand_int(4, 11)
+        c = (
+            min(255, hill1[0] + _rand_int(25, 75)),
+            min(255, hill1[1] + _rand_int(25, 75)),
+            min(255, hill1[2] + _rand_int(25, 75)),
+        )
+        if secrets.randbelow(2) == 0:
+            draw.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=c, width=2)
+        else:
+            draw.rectangle((cx - rad, cy - rad, cx + rad, cy + rad), outline=c, width=2)
+
+    return img
+
+
+def render_slider_captcha(target_x: int, target_y: int) -> tuple[bytes, bytes]:
+    """生成带缺口的底图（WebP）与独立拼图滑块（PNG）。"""
+    scene = _render_scene(SLIDER_WIDTH, SLIDER_HEIGHT).convert("RGBA")
+    mask = _build_piece_mask(PIECE_SIZE)
+
+    # 1. 裁剪出拼图滑块，并添加白色高亮描边
+    crop = scene.crop((target_x, target_y, target_x + PIECE_SIZE, target_y + PIECE_SIZE))
+    piece = Image.new("RGBA", (PIECE_SIZE, PIECE_SIZE), (0, 0, 0, 0))
+    piece.paste(crop, (0, 0), mask)
+    edge = mask.filter(ImageFilter.FIND_EDGES)
+    border_layer = Image.new("RGBA", (PIECE_SIZE, PIECE_SIZE), (255, 255, 255, 220))
+    piece.paste(border_layer, (0, 0), edge)
+
+    # 2. 在底图对应位置绘制半透明深色缺口 + 细白边
+    hole_fill = Image.new("RGBA", (PIECE_SIZE, PIECE_SIZE), (18, 38, 30, 145))
+    scene.paste(hole_fill, (target_x, target_y), mask)
+    hole_border = Image.new("RGBA", (PIECE_SIZE, PIECE_SIZE), (255, 255, 255, 170))
+    scene.paste(hole_border, (target_x, target_y), edge)
+
+    bg_buf = io.BytesIO()
+    scene.convert("RGB").save(bg_buf, format="WEBP", quality=80, method=4)
+
+    piece_buf = io.BytesIO()
+    piece.save(piece_buf, format="PNG", optimize=True)
+
+    return bg_buf.getvalue(), piece_buf.getvalue()
 
 
 def _format_wait(seconds: int) -> str:
@@ -225,9 +237,8 @@ def _ip_key(client_ip: str | None) -> str:
 
 
 def issue_captcha(client_ip: str | None) -> dict:
-    """签发新的图形验证码（含单 IP 刷接口限流与过期清理）。"""
+    """签发新的滑块拼图验证码（含单 IP 刷接口限流与过期清理）。"""
     now = timezone.now()
-    # 顺带清理已过期验证码，保持表小巧
     LoginCaptcha.objects.filter(expires_at__lte=now).delete()
 
     if getattr(settings, "LOGIN_THROTTLE_ENABLED", True):
@@ -235,46 +246,61 @@ def issue_captcha(client_ip: str | None) -> dict:
         window = getattr(settings, "LOGIN_CAPTCHA_RATE_WINDOW_SECONDS", 60)
         locked = _bump_counter("captcha_ip", _ip_key(client_ip), window_seconds=window, limit=limit + 1, lock_seconds=window)
         if locked:
-            raise LoginRateLimited(locked, f"验证码获取过于频繁，请 {_format_wait(locked)} 后重试")
+            raise LoginRateLimited(locked, f"验证获取过于频繁，请 {_format_wait(locked)} 后重试")
 
-    code = "".join(secrets.choice(CAPTCHA_ALPHABET) for _ in range(CAPTCHA_LENGTH))
+    target_x = _rand_int(86, SLIDER_WIDTH - PIECE_SIZE - 20)
+    target_y = _rand_int(16, SLIDER_HEIGHT - PIECE_SIZE - 16)
     ttl = max(30, int(getattr(settings, "LOGIN_CAPTCHA_TTL_SECONDS", 300)))
     challenge = LoginCaptcha(
         client_ip=str(client_ip) if client_ip else None,
         expires_at=now + timedelta(seconds=ttl),
     )
-    challenge.code_hash = _hash_code(challenge.id, code)
+    challenge.code_hash = _sign_target(challenge.id, target_x)
     challenge.save()
 
-    png_bytes = render_captcha_png(code)
-    data_uri = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+    bg_bytes, piece_bytes = render_slider_captcha(target_x, target_y)
     return {
         "captcha_id": str(challenge.id),
-        "image": data_uri,
+        "type": "slider",
+        "bg_image": "data:image/webp;base64," + base64.b64encode(bg_bytes).decode("ascii"),
+        "piece_image": "data:image/png;base64," + base64.b64encode(piece_bytes).decode("ascii"),
+        "width": SLIDER_WIDTH,
+        "height": SLIDER_HEIGHT,
+        "piece_size": PIECE_SIZE,
+        "y": target_y,
         "expires_in": ttl,
     }
 
 
 def verify_and_consume_captcha(captcha_id, code: str) -> None:
-    """原子消费并校验图形验证码；无论对错均立即作废以防重放。"""
-    if not captcha_id or not (code or "").strip():
-        raise CaptchaValidationError("CAPTCHA_REQUIRED", "请输入图形验证码")
+    """原子消费并校验滑块拼图坐标；无论对错均立即作废以防重放。"""
+    raw = (str(code) if code is not None else "").strip()
+    if not captcha_id or not raw:
+        raise CaptchaValidationError("CAPTCHA_REQUIRED", "请拖动滑块完成拼图验证")
 
     now = timezone.now()
     with transaction.atomic():
         challenge = LoginCaptcha.objects.select_for_update().filter(pk=captcha_id).first()
         if challenge is None:
-            raise CaptchaValidationError("CAPTCHA_EXPIRED", "图形验证码已失效，请点击图片刷新")
-        stored_hash = challenge.code_hash
+            raise CaptchaValidationError("CAPTCHA_EXPIRED", "拼图验证已失效，请重新拖动")
+        stored = challenge.code_hash
         expires_at = challenge.expires_at
         challenge.delete()
 
     if expires_at <= now:
-        raise CaptchaValidationError("CAPTCHA_EXPIRED", "图形验证码已过期，请点击图片刷新")
+        raise CaptchaValidationError("CAPTCHA_EXPIRED", "拼图验证已过期，请刷新后重试")
 
-    expected_hash = _hash_code(captcha_id, code)
-    if not hmac.compare_digest(stored_hash, expected_hash):
-        raise CaptchaValidationError("INVALID_CAPTCHA", "图形验证码错误，请重新输入")
+    target_x = _parse_and_verify_stored(captcha_id, stored)
+    if target_x is None:
+        raise CaptchaValidationError("CAPTCHA_EXPIRED", "拼图验证已失效，请刷新后重试")
+
+    try:
+        submitted_x = int(round(float(raw)))
+    except ValueError:
+        raise CaptchaValidationError("INVALID_CAPTCHA", "拼图位置未对齐，请重试")
+
+    if abs(submitted_x - target_x) > SLIDER_TOLERANCE:
+        raise CaptchaValidationError("INVALID_CAPTCHA", "拼图位置未对齐，请重试")
 
 
 def check_login_throttle(client_ip: str | None, username: str) -> None:
@@ -293,7 +319,7 @@ def check_login_throttle(client_ip: str | None, username: str) -> None:
 
 
 def record_captcha_failure(client_ip: str | None) -> None:
-    """验证码错误仅计入 IP 维度，防止未认证攻击者恶意锁死他人账号。"""
+    """验证失败仅计入 IP 维度，防止未认证攻击者恶意锁死他人账号。"""
     if not getattr(settings, "LOGIN_THROTTLE_ENABLED", True):
         return
     ip = _ip_key(client_ip)

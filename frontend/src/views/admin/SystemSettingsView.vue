@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import api from "@/utils/api";
 import AttachmentLimitsForm from "./AttachmentLimitsForm.vue";
+import AppearanceSettingsForm from "./AppearanceSettingsForm.vue";
 
 type Section = "model" | "mail";
 type Provider = "openai_compatible" | "ollama" | "glm";
@@ -69,6 +70,8 @@ const saving = ref(false);
 const loadError = ref("");
 const week = ["星期一","星期二","星期三","星期四","星期五","星期六","星期日"];
 const showLimits = computed(() => route.query.section === "attachments");
+const showAppearance = computed(() => route.query.section === "appearance");
+const showIntegration = computed(() => !showLimits.value && !showAppearance.value);
 const active = computed(() => draft.value?.[section.value]);
 function chooseOnlineVendor(id: string) {
   if (!draft.value) return;
@@ -138,7 +141,7 @@ async function load() {
   } catch (e: any) { loadError.value = e.message || "配置读取失败"; }
   finally { loading.value = false; }
 }
-function choose(group: Section | "attachments") {
+function choose(group: Section | "attachments" | "appearance") {
   void router.replace({query:{...route.query,section:group}});
 }
 function providerChanged(provider: Provider) {
@@ -190,13 +193,15 @@ onMounted(load);
     <header class="glass-panel settings-heading">
       <h1 class="page-title">系统配置</h1>
       <nav class="settings-tabs" aria-label="配置分区">
-        <button type="button" :aria-pressed="!showLimits && section==='model'" @click="choose('model')">AI 模型</button>
-        <button type="button" :aria-pressed="section==='mail'" @click="choose('mail')">邮箱提醒</button>
+        <button type="button" :aria-pressed="showIntegration && section==='model'" @click="choose('model')">AI 模型</button>
+        <button type="button" :aria-pressed="showIntegration && section==='mail'" @click="choose('mail')">邮箱提醒</button>
         <button type="button" :aria-pressed="showLimits" @click="choose('attachments')">附件限制</button>
+        <button type="button" :aria-pressed="showAppearance" @click="choose('appearance')">外观与命名</button>
       </nav>
     </header>
     <KeepAlive><AttachmentLimitsForm v-if="showLimits" /></KeepAlive>
-    <template v-if="!showLimits">
+    <KeepAlive><AppearanceSettingsForm v-if="showAppearance" /></KeepAlive>
+    <template v-if="showIntegration">
     <p v-if="loadError" role="alert" class="panel">{{ loadError }} <button class="link-button" @click="load">重试</button></p>
     <p v-else-if="loading || !draft || !active" class="panel" role="status">正在读取设置…</p>
     <form v-else class="panel settings-panel" @submit.prevent="save()">
