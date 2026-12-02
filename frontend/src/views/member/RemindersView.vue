@@ -120,28 +120,55 @@ onMounted(load);
 </template>
 
 <style scoped>
-.reminders h2 { font-size: 17px; }
-.settings-link { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 7px; color: var(--teal); background: var(--paper); text-decoration: none; font-size: 14px; font-weight: 600; }
+.reminders h2 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; }
+.settings-link { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--teal); background: var(--paper); text-decoration: none; font-size: 14px; font-weight: 600; }
 .settings-link:hover { background: var(--soft); }
-.mail-grid { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(250px,.95fr); gap: 16px; align-items: start; }
-.receiver { border-top: 3px solid #76a582; }
-.mail-form { display: flex; align-items: stretch; gap: 8px; margin: 19px 0 12px; }
-.mail-form input { width: 0; min-width: 0; flex: 1; padding: 9px 12px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--glass-field); font-size: 14px; }
-.mail-form input:focus-visible { outline: 2px solid #638a69; outline-offset: 1px; }
-.mail-form .el-button { height: auto; min-height: 38px; }
+.mail-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.95fr); gap: var(--space-5); align-items: start; }
+.receiver { border-top: 3px solid var(--teal); }
+.mail-form { display: flex; align-items: stretch; gap: 10px; margin: 18px 0 12px; }
+.mail-form input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  padding: 10px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--glass-field);
+  font-size: 14px;
+  transition: border-color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.mail-form input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3.5px rgb(26 94 69 / 12%);
+}
+.mail-form .el-button { height: auto; min-height: 40px; }
 .schedule .panel-head { margin-bottom: 14px; }
-.schedule-time { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; font-size: 22px; font-weight: 650; }
-.schedule-time small,.team h2 small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.schedule-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-family: var(--font-num);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.schedule-time small, .team h2 small { font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .team h2 small { margin-left: 8px; }
-.service-state { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
-.service-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ad8941; }
-.service-state.active::before { background: #498759; }
+.service-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.service-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.service-state.active::before { background: var(--teal); box-shadow: 0 0 0 3px rgb(26 94 69 / 16%); }
 .mail-preview { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 12px; font-size: 13px; }
 .mail-preview summary { cursor: pointer; color: var(--teal); }
 .mail-preview strong { display: block; margin: 12px 0 5px; }
 .mail-preview p { white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); line-height: 1.7; }
 .person { min-width: 0; overflow-wrap: anywhere; }
 .team .row-end { flex: none; }
-@media (max-width: 900px) { .mail-grid { grid-template-columns: 1fr; gap: 12px; } }
+@media (max-width: 900px) { .mail-grid { grid-template-columns: 1fr; gap: 14px; } }
 @media (max-width: 450px) { .team .panel-head { flex-wrap: wrap; gap: 6px; } }
 </style>

@@ -287,26 +287,53 @@ const sc: Record<string,string> = { quarantined:"info",scanning:"warning",reject
 .limits { position:relative; font-size:12px; color:var(--muted); }
 .limits summary { cursor:pointer; padding:5px 0; }
 .limits p { position:absolute; right:0; z-index:2; width:min(250px,66vw); padding:12px 14px; background:var(--paper); border:1px solid var(--line); border-radius:7px; line-height:1.7; box-shadow:0 4px 14px #234d3020; }
-.editor :deep(.el-upload) { width:100%; }
-.editor :deep(.el-upload-dragger) { display:flex; align-items:center; justify-content:center; gap:13px; background:var(--glass-inset); border-color:#71967e; padding:23px 12px; }
-.editor :deep(.el-upload-dragger:hover), .editor :deep(.el-upload-dragger.is-dragover) { border-color:var(--teal); background:var(--glass-field); }
-.upload-glyph { display:grid; place-items:center; background:#e0eedf; border-radius:8px; width:39px; height:39px; color:var(--teal); font-size:22px; }
-.upload-copy { display:grid; gap:4px; text-align:left; }
-.upload-copy strong { color:var(--teal); font-size:15px; }
-.upload-copy > span, .file-meta small { color:var(--muted); font-size:12px; }
-.att-row { border-top:1px solid var(--line); padding:14px 0; }
-.att-row:first-child { margin-top:10px; }
-.att-row:last-child { padding-bottom:0; }
-.att-info { display:flex; align-items:center; gap:10px; }
-.file-meta { flex:1; min-width:0; }
-.file-meta strong { overflow-wrap:anywhere; font-size:14px; }
-.file-meta small { display:block; margin-top:3px; }
-.att-actions { display:flex; flex-wrap:wrap; align-items:center; gap:2px 14px; margin:5px 0 0 44px; }
-.att-actions button:disabled { opacity:.55; }
-.att-actions .danger { color:#994b43; }
-.preview-help { margin:7px 0; color:var(--muted); font-size:13px; }
-.preview-header { flex-wrap:wrap; }
-.submit-bar { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:12px 16px; position:sticky; bottom:10px; z-index:3; border:1px solid; border-radius:9px; }
+.editor :deep(.el-upload) { width: 100%; }
+.editor :deep(.el-upload-dragger) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--glass-inset);
+  border: 1.5px dashed rgb(26 94 69 / 34%);
+  border-radius: 14px;
+  padding: 24px 16px;
+  transition: border-color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out);
+}
+.editor :deep(.el-upload-dragger:hover), .editor :deep(.el-upload-dragger.is-dragover) {
+  border-color: var(--teal);
+  background: rgb(255 255 255 / 86%);
+  box-shadow: 0 8px 22px -12px rgb(26 94 69 / 28%);
+}
+.upload-glyph { display: grid; place-items: center; background: var(--soft); border-radius: 11px; width: 42px; height: 42px; color: var(--teal); font-size: 21px; }
+.upload-copy { display: grid; gap: 4px; text-align: left; }
+.upload-copy strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.upload-copy > span, .file-meta small { color: var(--muted); font-size: 12.5px; }
+.att-row { border-top: 1px solid var(--line); padding: 15px 6px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-out); }
+.att-row:hover { background: rgb(255 255 255 / 54%); }
+.att-row:first-child { margin-top: 12px; }
+.att-row:last-child { padding-bottom: 6px; }
+.att-info { display: flex; align-items: center; gap: 11px; }
+.file-meta { flex: 1; min-width: 0; }
+.file-meta strong { overflow-wrap: anywhere; font-size: 14.5px; font-weight: 600; }
+.file-meta small { display: block; margin-top: 3px; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.att-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 7px 0 0 49px; }
+.att-actions button:disabled { opacity: 0.55; }
+.att-actions .danger { color: var(--danger); }
+.att-actions .danger:hover { background: var(--danger-bg); color: var(--danger); }
+.preview-help { margin: 7px 0; color: var(--muted); font-size: 13px; }
+.preview-header { flex-wrap: wrap; }
+.submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+  border: 1px solid var(--glass-edge);
+  border-radius: 14px;
+}
 .submit-bar span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
 @media (max-width:550px) { .att-actions { margin-left:0; } .submit-bar { bottom:4px; } }
 </style>

@@ -81,14 +81,28 @@ onMounted(load);
 <style scoped>
 .my-reports { min-width:0; min-height:150px; }
 .header-actions { gap:14px; }
-.history-list { padding:4px clamp(12px,2vw,24px); }
-.history-item { display:flex; align-items:center; gap:12px; width:100%; padding:15px 6px; border:0; background:transparent; color:var(--ink); text-align:left; }
-.history-item + .history-item { border-top:1px solid var(--line); }
-.history-item:hover, .history-item:focus-visible { background:#f4f8f2; }
-.report-name { flex:1; min-width:0; }
-.report-name strong, .report-name small { display:block; }
-.report-name strong { font-size:14px; overflow-wrap:anywhere; }
-.report-name small { margin-top:5px; font-size:12px; color:var(--muted); }
-.open-icon { color:var(--muted); }
+.history-list { padding: 8px clamp(14px, 2vw, 24px); }
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 15px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--dur-hover) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+.history-item + .history-item { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.history-item:hover, .history-item:focus-visible { background: rgb(255 255 255 / 66%); }
+.history-item:hover strong { color: var(--teal); }
+.history-item:hover .open-icon { color: var(--teal); transform: translateX(3px); }
+.report-name { flex: 1; min-width: 0; }
+.report-name strong, .report-name small { display: block; }
+.report-name strong { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; transition: color var(--dur-hover) var(--ease-out); }
+.report-name small { margin-top: 4px; font-size: 12.5px; color: var(--muted); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.open-icon { color: var(--muted-subtle); transition: transform var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out); }
 @media (max-width:500px) { .history-item { gap:8px; } .open-icon { display:none; } }
 </style>

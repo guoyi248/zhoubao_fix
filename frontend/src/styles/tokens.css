@@ -1,0 +1,127 @@
+/* ==========================================================================
+   周报空间 · 全局 Design Tokens
+   东方美学书卷气质 × 现代数字空间层次（与背景壁纸完全解耦）
+   ========================================================================== */
+
+:root {
+  /* ── 字体家族 ──────────────────────────────────────────────────────────── */
+  --font-display: "LXGW WenKai Screen", "LXGW WenKai", "Noto Serif SC", "Kaiti SC", "STKaiti", serif;
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", serif;
+  --font-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-num: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* ── 字号与排版层级 ────────────────────────────────────────────────────── */
+  --text-display: clamp(28px, 2.8vw, 40px);
+  --text-h2: clamp(20px, 1.8vw, 25px);
+  --text-card-title: 17px;
+  --text-body: 14.5px;
+  --text-nav: 14px;
+  --text-caption: 12.5px;
+  --text-kpi: clamp(30px, 2.6vw, 42px);
+
+  /* ── 4px / 8px 空间间距体系 ────────────────────────────────────────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* ── 色彩系统（青黛墨韵 · 高可读性对比度 ≥ 4.5:1）──────────────────────── */
+  --ink: #11241c;
+  --ink-soft: #263f34;
+  --muted: #4f665b;
+  --muted-subtle: #6f8479;
+
+  --teal: #1a5e45;
+  --teal-hover: #144c37;
+  --teal-light: #2b7b5d;
+  --teal-tint: rgb(26 94 69 / 9%);
+  --teal-tint-strong: rgb(26 94 69 / 15%);
+  --soft: #e3f0e8;
+
+  --amber: #946216;
+  --amber-bg: rgb(250 237 205 / 88%);
+  --danger: #a23930;
+  --danger-bg: rgb(252 232 230 / 88%);
+  --info-slate: #355a66;
+  --info-bg: rgb(228 240 243 / 86%);
+
+  --line: rgb(20 48 36 / 10%);
+  --line-strong: rgb(20 48 36 / 18%);
+  --paper: #ffffff;
+  --rail-bg: #eef5f0;
+
+  /* ── 克制玻璃拟态与光影层级（与任意壁纸解耦）──────────────────────────── */
+  --glass-fill: rgb(252 254 252 / 80%);
+  --glass-fill-elevated: rgb(255 255 255 / 88%);
+  --glass-rail: rgb(246 250 247 / 84%);
+  --glass-topbar: rgb(248 252 249 / 76%);
+  --glass-inset: rgb(240 247 243 / 62%);
+  --glass-field: rgb(255 255 255 / 88%);
+  --glass-edge: rgb(255 255 255 / 82%);
+  --glass-edge-hover: rgb(26 94 69 / 24%);
+  --glass-filter: blur(20px) saturate(130%);
+
+  --panel-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 78%),
+    0 1px 2px rgb(12 34 25 / 4%),
+    0 10px 28px -14px rgb(12 34 25 / 14%);
+  --glass-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 86%),
+    0 1px 3px rgb(12 34 25 / 5%),
+    0 14px 36px -16px rgb(12 34 25 / 18%);
+  --glass-shadow-hover:
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    0 4px 12px rgb(12 34 25 / 7%),
+    0 20px 44px -18px rgb(14 42 30 / 24%);
+
+  /* ── 统一圆角 ──────────────────────────────────────────────────────────── */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* ── Motion Design 动效参数规范 ────────────────────────────────────────── */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --dur-press: 120ms;
+  --dur-hover: 200ms;
+  --dur-panel: 260ms;
+  --dur-page: 280ms;
+  --dur-enter: 480ms;
+
+  /* ── Element Plus 主题映射 ─────────────────────────────────────────────── */
+  --el-font-family: var(--font-sans);
+  --el-color-primary: var(--teal);
+  --el-color-primary-dark-2: var(--teal-hover);
+  --el-color-primary-light-3: #46866c;
+  --el-color-primary-light-5: #84b09d;
+  --el-color-primary-light-7: #bdd6ca;
+  --el-color-primary-light-8: #d6e7df;
+  --el-color-primary-light-9: #eef6f2;
+  --el-border-radius-base: 10px;
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink-soft);
+  --el-text-color-secondary: var(--muted);
+  --el-border-color: var(--line-strong);
+  --el-border-color-light: var(--line);
+  --el-bg-color-page: #f2f7f4;
+  --el-bg-color: var(--paper);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-fill: #ffffff;
+    --glass-fill-elevated: #ffffff;
+    --glass-rail: #eff5f1;
+    --glass-topbar: #f4f9f6;
+    --glass-filter: none;
+  }
+}

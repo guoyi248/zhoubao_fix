@@ -10,6 +10,17 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/element-plus') || id.includes('node_modules/@element-plus')) return 'vendor-element';
+          if (id.includes('node_modules/gsap') || id.includes('node_modules/lucide-vue-next')) return 'vendor-motion-icons';
+          if (id.includes('node_modules/vue') || id.includes('node_modules/pinia')) return 'vendor-vue';
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

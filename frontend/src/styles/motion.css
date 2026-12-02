@@ -1,0 +1,147 @@
+/* ==========================================================================
+   周报空间 · Motion Design 动效体系
+   所有动效优先仅操作 transform 与 opacity，支持 prefers-reduced-motion
+   ========================================================================== */
+
+/* Vue Router 页面平滑切换（260ms 淡入 + 轻微上浮，保持侧栏稳定） */
+.page-fade-enter-active {
+  transition:
+    opacity var(--dur-page) var(--ease-out),
+    transform var(--dur-page) var(--ease-out);
+}
+.page-fade-leave-active {
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.page-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* 通用错峰入场（纯 CSS 备选 + IntersectionObserver 滚动显影） */
+.reveal-item {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity var(--dur-enter) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal-item.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* 环境光跟随卡片（需配合 .ambient-card 与 CSS 变量 --mx / --my） */
+.ambient-card {
+  position: relative;
+  overflow: hidden;
+}
+.ambient-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    rgb(26 94 69 / 8.5%),
+    transparent 68%
+  );
+  transition: opacity 280ms var(--ease-out);
+}
+.ambient-card:hover::before {
+  opacity: 1;
+}
+.ambient-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* 骨架屏柔和流光 */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: rgb(20 48 36 / 7%);
+}
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 55%) 50%,
+    transparent 100%
+  );
+  animation: shimmer-slide 1.5s var(--ease-in-out) infinite;
+}
+@keyframes shimmer-slide {
+  100% { transform: translateX(100%); }
+}
+
+/* 弹窗与抽屉微缩放过渡 */
+.el-dialog {
+  animation: dialog-pop 280ms var(--ease-out);
+}
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 呼吸状态指示点（用于在线服务 / AI 活跃状态） */
+.pulse-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--teal);
+  opacity: 0;
+  animation: pulse-ring 2.4s var(--ease-out) infinite;
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.7); opacity: 0.6; }
+  75%, 100% { transform: scale(1.75); opacity: 0; }
+}
+
+/* 无障碍：用户偏好减少动效时全面降级 */
+@media (prefers-reduced-motion: reduce) {
+  .page-fade-enter-active,
+  .page-fade-leave-active,
+  .reveal-item {
+    transition: none !important;
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .skeleton-shimmer::after,
+  .pulse-dot::after,
+  .el-dialog {
+    animation: none !important;
+  }
+  .ambient-card::before {
+    display: none;
+  }
+}

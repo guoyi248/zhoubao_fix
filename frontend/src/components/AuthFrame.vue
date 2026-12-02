@@ -70,19 +70,21 @@ onMounted(() => { void branding.load(); });
   gap: 10px;
 }
 .brand-title {
-  color: #143c2c;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .auth-form :deep(h1) {
-  margin: 22px 0 6px;
-  color: #112a1f;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
+  margin: 24px 0 8px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.24;
 }
 .auth-form :deep(.auth-lead) {
   margin: 0 0 22px;

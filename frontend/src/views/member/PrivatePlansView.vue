@@ -124,24 +124,52 @@ onMounted(loadPlans);
 </template>
 
 <style scoped>
-.plans { min-height:150px; }
-.privacy { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); margin-top:6px; }
-.plan-form { display:grid; gap:7px; margin-bottom:16px; }
-.plan-form label { font-size:13px; font-weight:600; }
-.plan-form small { font-weight:400; color:var(--muted); }
-.plan-form textarea, .plan-form input { width:100%; border:1px solid var(--line); border-radius:6px; padding:8px 10px; color:var(--ink); background:var(--glass-field); }
-.plan-form textarea { resize:vertical; }
-.plan-form input:focus, .plan-form textarea:focus { outline:2px solid var(--teal); outline-offset:1px; }
-.form-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:3px; }
-.plan-list { padding:3px clamp(14px,2vw,24px); }
-.plan-row { display:flex; align-items:flex-start; gap:10px; padding:13px 0; }
-.plan-row + .plan-row { border-top:1px solid var(--line); }
-.plan-check { width:17px; height:17px; margin:4px 1px; flex:none; accent-color:var(--teal); cursor:pointer; }
-.plan-check:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
-.plan-body { flex:1; min-width:0; }
-.plan-body strong { overflow-wrap:anywhere; font-size:14px; line-height:24px; }
-.plan-body p, .plan-body small { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-line; }
-.done strong { text-decoration:line-through; color:var(--muted); font-weight:500; }
-.delete-action { padding:3px 4px; border:0; background:none; font-size:12px; color:var(--muted); }
-.delete-action:hover { color:#994b43; text-decoration:underline; }
+.plans { min-height: 150px; }
+.privacy { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.plan-form { display: grid; gap: 9px; margin-bottom: 18px; }
+.plan-form label { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.plan-form small { font-weight: 400; color: var(--muted); }
+.plan-form textarea, .plan-form input {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--glass-field);
+  transition: border-color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.plan-form textarea { resize: vertical; }
+.plan-form input:focus, .plan-form textarea:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3.5px rgb(26 94 69 / 12%);
+}
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.plan-list { padding: 6px clamp(14px, 2vw, 24px); }
+.plan-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 8px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+.plan-row:hover { background: rgb(255 255 255 / 56%); }
+.plan-row + .plan-row { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.plan-check { width: 17px; height: 17px; margin: 4px 1px; flex: none; accent-color: var(--teal); cursor: pointer; }
+.plan-body { flex: 1; min-width: 0; }
+.plan-body strong { overflow-wrap: anywhere; font-size: 14.5px; font-weight: 600; line-height: 24px; color: var(--ink); }
+.plan-body p, .plan-body small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
+.done strong { text-decoration: line-through; color: var(--muted); font-weight: 500; }
+.delete-action {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--muted);
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.delete-action:hover { background: var(--danger-bg); color: var(--danger); }
 </style>
