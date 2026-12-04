@@ -16,6 +16,16 @@ const routes = [
     name: "activate",
     component: () => import("@/views/auth/ActivateView.vue"),
   },
+  {
+    path: "/forgot-password",
+    name: "forgot-password",
+    component: () => import("@/views/auth/ForgotPasswordView.vue"),
+  },
+  {
+    path: "/reset-password",
+    name: "reset-password",
+    component: () => import("@/views/auth/ResetPasswordView.vue"),
+  },
   // ── 成员 ──────────────────────────────────────────────
   {
     path: "/",
@@ -80,7 +90,7 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.name === "login" || to.name === "activate") return;
+  if (["login", "activate", "forgot-password", "reset-password"].includes(String(to.name))) return;
   const store = useUserStore();
   const adminPage = to.path.startsWith("/admin/");
   if (!store.isAuthenticated) {

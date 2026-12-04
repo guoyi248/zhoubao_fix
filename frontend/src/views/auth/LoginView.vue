@@ -44,7 +44,11 @@ async function handleLogin() {
     );
     const next = typeof route.query.next === "string" ? route.query.next : "/";
     const dest = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? router.resolve(next) : null;
-    await router.replace(dest?.matched.length && !["login", "activate"].includes(String(dest.name)) ? dest.fullPath : "/");
+    await router.replace(
+      dest?.matched.length && !["login", "activate", "forgot-password", "reset-password"].includes(String(dest.name))
+        ? dest.fullPath
+        : "/",
+    );
   } catch (e: any) {
     error.value = e.response?.data?.message || e.message || "登录失败，请重试";
     const status = e.response?.status;
@@ -76,7 +80,13 @@ onMounted(loadCaptcha);
       <el-form-item label="账号">
         <el-input v-model="form.username" autocomplete="username" placeholder="工号或用户名" />
       </el-form-item>
-      <el-form-item label="密码">
+      <el-form-item>
+        <template #label>
+          <span class="pwd-label-row">
+            <span>密码</span>
+            <router-link to="/forgot-password" class="forgot-link">忘记密码？</router-link>
+          </span>
+        </template>
         <el-input v-model="form.password" autocomplete="current-password" type="password" show-password placeholder="请输入密码" />
       </el-form-item>
       <el-form-item label="安全验证">
@@ -101,3 +111,24 @@ onMounted(loadCaptcha);
     </el-form>
   </AuthFrame>
 </template>
+
+<style scoped>
+.pwd-label-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+:deep(.el-form-item__label) {
+  width: 100%;
+}
+.forgot-link {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--teal);
+  text-decoration: none;
+}
+.forgot-link:hover {
+  text-decoration: underline;
+}
+</style>

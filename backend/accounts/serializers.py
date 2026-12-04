@@ -24,6 +24,17 @@ class ActivateSerializer(serializers.Serializer):
     password = serializers.CharField(max_length=128, style={"input_type": "password"}, min_length=8)
 
 
+class PasswordResetRequestSerializer(serializers.Serializer):
+    identifier = serializers.CharField(max_length=254)
+    captcha_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    captcha_code = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+    new_password = serializers.CharField(max_length=128, style={"input_type": "password"}, min_length=8)
+
+
 class UserProfileSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source="department.name", default="")
 

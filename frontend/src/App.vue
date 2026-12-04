@@ -18,6 +18,7 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   X,
+  KeyRound,
   LogOut,
   Menu,
 } from "lucide-vue-next";
@@ -27,6 +28,7 @@ import { useUserStore } from "@/stores/user";
 import { useBrandingStore } from "@/stores/branding";
 import { enterPresentationFullscreen } from "@/utils/presentation";
 import PageWallpaper from "@/components/PageWallpaper.vue";
+import ChangePasswordDialog from "@/components/ChangePasswordDialog.vue";
 
 const WhalePet = defineAsyncComponent(() => import("@/components/WhalePet.vue"));
 const petReady = ref(false);
@@ -37,6 +39,7 @@ const router = useRouter();
 const store = useUserStore();
 const branding = useBrandingStore();
 const mobileOpen = ref(false);
+const changePasswordOpen = ref(false);
 const menuButton = ref<HTMLButtonElement>();
 const closeButton = ref<HTMLButtonElement>();
 const rail = ref<HTMLElement>();
@@ -74,7 +77,8 @@ const groups = computed(() => [
   ...(store.isAdmin ? [{ name: "团队管理", links: team }] : []),
 ]);
 const standaloneRoute = computed(() =>
-  !route.name || ["login", "activate", "meeting-mode", "presentation"].includes(String(route.name)),
+  !route.name ||
+  ["login", "activate", "forgot-password", "reset-password", "meeting-mode", "presentation"].includes(String(route.name)),
 );
 watch(() => route.fullPath, async () => {
   if (mobileOpen.value) {
@@ -188,11 +192,23 @@ async function logout() {
             <strong>{{ store.user?.display_name }}</strong>
             <small>{{ store.isAdmin ? '管理员' : '成员' }}</small>
           </div>
-          <button class="icon-button logout" type="button" title="退出登录" aria-label="退出登录" @click="logout">
-            <LogOut :stroke-width="1.75" />
-          </button>
+          <div class="rail-user-actions">
+            <button
+              class="icon-button"
+              type="button"
+              title="修改密码"
+              aria-label="修改密码"
+              @click="changePasswordOpen = true"
+            >
+              <KeyRound :stroke-width="1.75" />
+            </button>
+            <button class="icon-button logout" type="button" title="退出登录" aria-label="退出登录" @click="logout">
+              <LogOut :stroke-width="1.75" />
+            </button>
+          </div>
         </div>
       </aside>
+      <ChangePasswordDialog v-model="changePasswordOpen" />
       <main id="workspace" ref="workspace" tabindex="-1" class="workspace scenic" :inert="mobileOpen || undefined">
         <header class="topline">
           <button

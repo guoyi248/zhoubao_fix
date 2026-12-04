@@ -249,7 +249,13 @@ time, .pill, .el-table, .el-pagination, td, th, .num-font {
   background: rgb(255 255 255 / 76%);
   border-color: rgb(255 255 255 / 90%);
 }
-.rail-user > div { flex: 1; min-width: 0; }
+.rail-user > div:not(.rail-user-actions) { flex: 1; min-width: 0; }
+.rail-user-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
 .rail-user strong, .rail-user small { display: block; }
 .rail-user strong {
   overflow-wrap: anywhere;
@@ -305,7 +311,8 @@ time, .pill, .el-table, .el-pagination, td, th, .num-font {
 
 /* 折叠状态 */
 .compact .rail-head { flex-direction: column; padding: 20px 0 10px; gap: 10px; }
-.compact :is(.brand-name, .nav-label, .rail-user > div) { display: none; }
+.compact :is(.brand-name, .nav-label, .rail-user > div:not(.rail-user-actions)) { display: none; }
+.compact .rail-user-actions { flex-direction: column; gap: 4px; }
 .compact .rail nav { padding: 4px 12px 10px; }
 .compact .nav-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .compact .rail section + section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }

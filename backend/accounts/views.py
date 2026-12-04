@@ -36,11 +36,22 @@ from .captcha import (
     verify_and_consume_captcha,
 )
 from .models import User, UserRole, AccountStatus, RegistrationRequest, SessionRevocation
+from .password_reset import (
+    MailServiceUnavailable,
+    ResetRateLimited,
+    check_reset_ip_rate_limit,
+    get_ready_mail_config,
+    peek_reset_token,
+    revoke_reset_token,
+    send_password_reset_email,
+)
 from .serializers import (
     LoginSerializer,
     AdminUserSerializer,
     ChangePasswordSerializer,
     ActivateSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetConfirmSerializer,
     UserProfileSerializer,
     CreateUserSerializer,
     UpdateUserSerializer,
@@ -205,6 +216,130 @@ def change_password_view(request):
     SessionRevocation.objects.create(user=user, reason="密码已修改")
     django_login(request, user)  # 重新登录当前会话
     return Response({"detail": "密码已修改"})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@csrf_protect
+def password_reset_request_view(request):
+    """POST /api/v1/auth/password-reset/request —— 验证拼图并向绑定邮箱发送重置密码链接。"""
+    serializer = PasswordResetRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    ip_obj = client_address(request)
+    ip_str = str(ip_obj) if ip_obj else None
+
+    try:
+        check_reset_ip_rate_limit(ip_str)
+    except ResetRateLimited as exc:
+        resp = Response({"code": "RESET_RATE_LIMITED", "message": exc.message}, status=429)
+        resp["Retry-After"] = str(exc.retry_after)
+        return resp
+
+    if getattr(settings, "LOGIN_CAPTCHA_REQUIRED", True):
+        try:
+            verify_and_consume_captcha(data.get("captcha_id"), data.get("captcha_code", ""))
+        except CaptchaValidationError as exc:
+            record_captcha_failure(ip_str)
+            return Response({"code": exc.code, "message": exc.message}, status=400)
+
+    try:
+        mail_config = get_ready_mail_config()
+    except MailServiceUnavailable as exc:
+        return Response({"code": "MAIL_UNAVAILABLE", "message": str(exc)}, status=503)
+
+    identifier = data["identifier"].strip()
+    generic_message = (
+        "如果该账号存在且已绑定有效邮箱，重置密码链接已发送至对应邮箱（30 分钟内有效）。"
+        "如未绑定邮箱或长时间未收到，请联系管理员重置。"
+    )
+    if not identifier:
+        return Response({"detail": generic_message})
+
+    if "@" in identifier:
+        candidates = list(
+            User.objects.filter(
+                email__iexact=identifier,
+                account_status=AccountStatus.ACTIVE,
+                is_active=True,
+            )[:2]
+        )
+        # 仅当邮箱唯一匹配到一个活跃账号时发信，避免误发
+        user = candidates[0] if len(candidates) == 1 else None
+    else:
+        user = User.objects.filter(
+            username=identifier,
+            account_status=AccountStatus.ACTIVE,
+            is_active=True,
+        ).first()
+
+    if user and user.email:
+        try:
+            sent = send_password_reset_email(user, request, mail_config)
+        except MailServiceUnavailable as exc:
+            return Response({"code": "MAIL_SEND_FAILED", "message": str(exc)}, status=503)
+        if sent:
+            record(
+                request,
+                AuditEvent.EventType.PASSWORD_RESET,
+                f"发送自助重置密码邮件 · {user}",
+                actor=user,
+                target=user,
+            )
+
+    return Response({"detail": generic_message})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@csrf_protect
+@transaction.atomic
+def password_reset_confirm_view(request):
+    """POST /api/v1/auth/password-reset/confirm —— 使用一次性重置令牌设置新密码。"""
+    serializer = PasswordResetConfirmSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    raw_token = data["token"].strip()
+    payload = peek_reset_token(raw_token)
+    if not payload:
+        raise ObjectNotFound(detail="重置链接无效或已过期，请重新发起忘记密码申请")
+
+    try:
+        user = User.objects.select_for_update().get(
+            pk=payload.get("user_id"),
+            account_status=AccountStatus.ACTIVE,
+            is_active=True,
+        )
+    except User.DoesNotExist:
+        revoke_reset_token(raw_token)
+        raise ObjectNotFound(detail="重置链接无效或已过期，请重新发起忘记密码申请")
+
+    if user.password != payload.get("pw_hash"):
+        revoke_reset_token(raw_token)
+        raise ObjectNotFound(detail="该重置链接已失效，请重新发起申请")
+
+    new_password = data["new_password"]
+    try:
+        validate_password(new_password, user)
+    except DjangoValidationError as exc:
+        return Response({"code": "WEAK_PASSWORD", "message": " ".join(exc.messages)}, status=400)
+
+    user.set_password(new_password)
+    user.password_changed_at = timezone.now()
+    user.session_version += 1
+    user.save(update_fields=["password", "password_changed_at", "session_version"])
+    SessionRevocation.objects.create(user=user, reason="自助重置密码")
+    revoke_reset_token(raw_token)
+    record(
+        request,
+        AuditEvent.EventType.PASSWORD_RESET,
+        f"自助重置密码成功 · {user}",
+        actor=user,
+        target=user,
+    )
+    return Response({"detail": "密码已重置，请使用新密码登录"})
 
 
 # ═══════════════════════════════════════════════════════════════
