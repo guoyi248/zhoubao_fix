@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "周报整合系统 — 模块化单体后端"
 requires-python = ">=3.13"
 readme = "README.md"
-license = { text = "Proprietary" }
+license = { text = "Apache-2.0" }
 
 dependencies = [
     "django>=5.2,<5.3",

@@ -204,5 +204,11 @@ python backend/manage.py run_weekly_jobs --watch
 ├── docker/               # Dockerfile（可选）
 ├── deploy/               # Compose、Nginx 配置
 │   └── setup.sh          # 一键部署脚本（入口）
+├── LICENSE               # Apache-2.0 开源协议
 └── README.md
 ```
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](./LICENSE) 协议开源。
+
