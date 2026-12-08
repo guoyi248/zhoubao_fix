@@ -20,7 +20,8 @@ def health_ready(request):
     checks = {"database": False, "cache": False}
 
     try:
-        connections["default"].cursor()
+        with connections["default"].cursor() as cur:
+            cur.execute("SELECT 1")
         checks["database"] = True
     except Exception:
         pass
@@ -58,6 +59,7 @@ urlpatterns = [
 
     # API v1
     path("api/v1/knowledge/", include("knowledge.urls")),
+    path("api/v1/achievements/", include("achievements.urls")),
     path("api/v1/auth/", include("accounts.urls_auth")),
     path("api/v1/me/", include("accounts.urls_me")),
     path("api/v1/admin/", include("accounts.urls_admin")),

@@ -23,8 +23,37 @@ interface CachedFirstPage {
 }
 // 组会来回切换成员时直接命中首页缓存，避免重复请求与闪烁
 const firstPageCache = new Map<string, CachedFirstPage>();
+const mountedDocRefs = new Map<string, number>();
 const maxCachedDocs = 60;
+const maxWarmedImages = 240;
 const warmedImageUrls = new Set<string>();
+
+function retainDoc(id: string) {
+  mountedDocRefs.set(id, (mountedDocRefs.get(id) ?? 0) + 1);
+}
+function releaseDoc(id: string) {
+  const next = (mountedDocRefs.get(id) ?? 0) - 1;
+  if (next <= 0) mountedDocRefs.delete(id);
+  else mountedDocRefs.set(id, next);
+}
+function evictUnusedCacheEntry(keepId?: string) {
+  if (firstPageCache.size <= maxCachedDocs) return;
+  for (const key of firstPageCache.keys()) {
+    if (key === keepId || (mountedDocRefs.get(key) ?? 0) > 0) continue;
+    URL.revokeObjectURL(firstPageCache.get(key)!.url);
+    firstPageCache.delete(key);
+    if (firstPageCache.size <= maxCachedDocs) break;
+  }
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("weekly:logout", () => {
+    for (const entry of firstPageCache.values()) {
+      URL.revokeObjectURL(entry.url);
+    }
+    firstPageCache.clear();
+    warmedImageUrls.clear();
+  });
+}
 
 function preloadImageUrl(url: string): Promise<void> {
   if (warmedImageUrls.has(url)) return Promise.resolve();
@@ -32,6 +61,10 @@ function preloadImageUrl(url: string): Promise<void> {
     const img = new Image();
     const done = () => resolve();
     img.onload = () => {
+      if (warmedImageUrls.size >= maxWarmedImages) {
+        const oldest = warmedImageUrls.values().next().value;
+        if (oldest) warmedImageUrls.delete(oldest);
+      }
       warmedImageUrls.add(url);
       resolve();
     };
@@ -56,13 +89,7 @@ export async function prefetchPresentationFirstPage(attachmentId: string | null)
       height: Number(headers["x-page-height"]) || 1,
     };
     firstPageCache.set(attachmentId, entry);
-    if (firstPageCache.size > maxCachedDocs) {
-      const oldestKey = firstPageCache.keys().next().value;
-      if (oldestKey) {
-        URL.revokeObjectURL(firstPageCache.get(oldestKey)!.url);
-        firstPageCache.delete(oldestKey);
-      }
-    }
+    evictUnusedCacheEntry(attachmentId);
   } catch {
     // 预加载失败静默忽略，切到该成员时按正常流程加载
   }
@@ -81,7 +108,7 @@ export async function prefetchPresentationPages(attachmentId: string | null, ext
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, watch } from "vue";
 import ReportContent from "./ReportContent.vue";
 
 const props = defineProps<{
@@ -108,13 +135,25 @@ function rememberPage(page: number, event: Event) {
   const image = event.currentTarget as HTMLImageElement;
   if (image.naturalHeight) pageAspects.value[page] = image.naturalWidth / image.naturalHeight;
 }
+const pageRetryTimers = new Map<number, number>();
+function clearPageRetryTimers() {
+  for (const timer of pageRetryTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  pageRetryTimers.clear();
+}
+onBeforeUnmount(clearPageRetryTimers);
 function onPageImageError(page: number) {
   const tried = pageRetryCounts.value[page] ?? 0;
   if (tried < 1) {
     // 弱网偶发超时自动静默重试 1 次
-    window.setTimeout(() => {
+    const prevTimer = pageRetryTimers.get(page);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      pageRetryTimers.delete(page);
       pageRetryCounts.value = { ...pageRetryCounts.value, [page]: tried + 1 };
     }, 800);
+    pageRetryTimers.set(page, timer);
     return;
   }
   if (!failedPages.value.includes(page)) {
@@ -159,7 +198,13 @@ function pagePath(page: number) {
 }
 watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
   const request = new AbortController();
-  cleanup(() => request.abort());
+  clearPageRetryTimers();
+  if (id) retainDoc(id);
+  cleanup(() => {
+    request.abort();
+    clearPageRetryTimers();
+    if (id) releaseDoc(id);
+  });
   firstPage.value = "";
   pageCount.value = 0;
   visible.value = 0;
@@ -196,15 +241,9 @@ watch(() => [props.attachmentId, retry.value] as const, ([id], _, cleanup) => {
         height: Number(headers["x-page-height"]) || 1,
       };
       const prev = firstPageCache.get(id!);
-      if (prev) URL.revokeObjectURL(prev.url);
+      if (prev && (mountedDocRefs.get(id!) ?? 0) <= 1) URL.revokeObjectURL(prev.url);
       firstPageCache.set(id!, entry);
-      if (firstPageCache.size > maxCachedDocs) {
-        const oldestKey = firstPageCache.keys().next().value;
-        if (oldestKey && oldestKey !== id) {
-          URL.revokeObjectURL(firstPageCache.get(oldestKey)!.url);
-          firstPageCache.delete(oldestKey);
-        }
-      }
+      evictUnusedCacheEntry(id!);
       pageCount.value = entry.count;
       width.value = entry.width;
       height.value = entry.height;

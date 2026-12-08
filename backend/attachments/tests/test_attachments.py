@@ -149,7 +149,8 @@ class TestAttachmentUpload:
         assert int(second["X-Page-Width"]) > int(second["X-Page-Height"])
         stranger = Client()
         stranger.force_login(User.objects.create_user("reader", account_status="active"))
-        assert stranger.get(path + "2", HTTP_IF_NONE_MATCH=second["ETag"]).status_code == 403
+        # 组内已提交周报的展示页对活跃成员开放只读预览
+        assert stranger.get(path + "2", HTTP_IF_NONE_MATCH=second["ETag"]).status_code == 304
 
     def test_upload_txt_file(self, api_client, current_report):
         """上传 TXT 文件。"""
@@ -490,7 +491,9 @@ class TestAttachmentPermissions:
         stranger = User.objects.create_user("stranger", account_status=AccountStatus.ACTIVE)
         chair.force_login(stranger)
         statuses = chair.post("/api/v1/attachments/batch-status", batch, content_type="application/json")
-        assert statuses.json()["statuses"] == {}
+        # 普通活跃成员可见已发布的组内周报附件，但不可见重新打开后尚未提交的暂存附件
+        assert set(statuses.json()["statuses"]) == {published, supplement}
+        assert chair.get(f"/api/v1/attachments/{staged}/preview-content").status_code == 403
 
     @pytest.mark.parametrize(("verdict", "status"), [
         (b"stream: test-signature FOUND\n", 400),

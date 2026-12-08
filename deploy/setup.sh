@@ -142,7 +142,11 @@ if [ ! -f deploy/config/app.env ]; then
     exit 1
   fi
   chmod 444 "$key_dir/key"
-  cat > deploy/config/app.env << EOF
+  {
+    # 先写入示例默认值，再由下方生产配置覆盖，防止空占位项（如 GOTENBERG_URL=）覆盖生产值
+    cat backend/.env.example
+    echo ""
+    cat << EOF
 DJANGO_SETTINGS_MODULE=config.settings.production
 DJANGO_ALLOWED_HOSTS=*
 DJANGO_SECRET_KEY_FILE=/run/secrets/weekly-django/key
@@ -155,6 +159,7 @@ DATABASE_USER=weekly_app
 DATABASE_PASSWORD=$(cat deploy/secrets/postgres_password)
 REDIS_URL=redis://redis:6379/0
 CELERY_RESULT_BACKEND=redis://redis:6379/1
+CACHE_REDIS_URL=redis://redis:6379/2
 S3_ENDPOINT=http://minio:9000
 S3_ACCESS_KEY=$(dotenv_secret "$minio_user_file")
 S3_SECRET_KEY=$(dotenv_secret "$minio_password_file")
@@ -166,7 +171,7 @@ CLAMAV_PORT=3310
 GOTENBERG_URL=http://gotenberg:3000
 MAX_UPLOAD_BYTES=104857600
 EOF
-  cat backend/.env.example >> deploy/config/app.env
+  } > deploy/config/app.env
 fi
 umask 022
 
@@ -249,26 +254,22 @@ echo "  ✓ 依赖安装完成"
 echo ""
 
 echo "========================================"
-echo "  [6/9] 构建并启动 API 容器（首次约需 5-10 分钟）"
+echo "  [6/9] 构建 API 镜像并执行数据库迁移"
 echo "========================================"
 echo "构建 API 镜像..."
 docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml build api
 echo "  ✓ 镜像构建完成"
-echo "启动 API 容器..."
-docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml up -d api
-echo "  ✓ API 容器已启动"
 echo ""
 
-# ── 7. 数据库迁移 ──
+# ── 7. 数据库迁移（先于 API 启动，避免启动期查缺表）──
 echo "========================================"
-echo "  [7/9] 数据库迁移"
+echo "  [7/9] 数据库迁移并启动 API 容器"
 echo "========================================"
 docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml run --rm api python backend/manage.py migrate --noinput
 echo "  ✓ 迁移完成"
-echo ""
-echo "收集静态文件..."
-docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml run --rm api python backend/manage.py collectstatic --noinput 2>&1 | tail -3
-echo "  ✓ 静态文件收集完成"
+echo "启动 API 容器..."
+docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml up -d api
+echo "  ✓ API 容器已启动"
 echo ""
 
 echo "========================================"

@@ -51,16 +51,15 @@ def check_reset_ip_rate_limit(ip: str | None) -> None:
     if not ip:
         return
     key = f"{_IP_PREFIX}{ip}"
-    count = cache.get(key, 0)
-    if count >= IP_LIMIT_MAX:
-        raise ResetRateLimited("请求过于频繁，请稍后再试", retry_after=IP_LIMIT_WINDOW)
-    if count == 0:
+    if cache.add(key, 1, timeout=IP_LIMIT_WINDOW):
+        return
+    try:
+        count = cache.incr(key)
+    except ValueError:
         cache.set(key, 1, timeout=IP_LIMIT_WINDOW)
-    else:
-        try:
-            cache.incr(key)
-        except ValueError:
-            cache.set(key, count + 1, timeout=IP_LIMIT_WINDOW)
+        return
+    if count > IP_LIMIT_MAX:
+        raise ResetRateLimited("请求过于频繁，请稍后再试", retry_after=IP_LIMIT_WINDOW)
 
 
 def get_ready_mail_config() -> dict:

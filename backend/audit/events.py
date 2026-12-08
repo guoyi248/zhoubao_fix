@@ -17,17 +17,26 @@ from .models import AuditEvent
 logger = logging.getLogger(__name__)
 _USE_SESSION = object()
 _PRIVATE_NETWORKS = tuple(ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
-_proxy_resolver = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audit-proxy-dns")
+_proxy_resolver: ThreadPoolExecutor | None = None
 _dns_lock = Lock()
 _host_lookups = {}
 _DNS_TTL = 20.0
 _DNS_RETRY = 5.0
 _DNS_WAIT = 0.15
 _geo_lock = Lock()
+_geo_reader_lock = Lock()
+_geo_readers: dict[str, object] = {}
 _geo_cache: OrderedDict[str, tuple[float, str]] = OrderedDict()
 _GEO_CACHE_MAX = 2048
 _GEO_HIT_TTL = 24 * 3600.0
 _GEO_MISS_TTL = 300.0
+
+
+def _get_proxy_resolver() -> ThreadPoolExecutor:
+    global _proxy_resolver
+    if _proxy_resolver is None:
+        _proxy_resolver = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audit-proxy-dns")
+    return _proxy_resolver
 
 
 @lru_cache(maxsize=8)
@@ -78,7 +87,7 @@ def _matches_proxy_host(peer):
                 job = None
             if job is None:
                 # 只解析服务端配置的主机名。一次解析由并发请求共享，慢 DNS 不占满请求线程。
-                job = _host_lookups[host] = _proxy_resolver.submit(_resolve_host, host)
+                job = _host_lookups[host] = _get_proxy_resolver().submit(_resolve_host, host)
             pending.append(job)
     if not pending:
         return False
@@ -98,7 +107,8 @@ def client_address(request):
 
 
 def _city(address):
-    if not settings.AUDIT_GEOIP_DATABASE:
+    db_path = settings.AUDIT_GEOIP_DATABASE
+    if not db_path:
         return ""
     try:
         from geoip2.database import Reader
@@ -108,10 +118,17 @@ def _city(address):
         logger.warning("离线 IP 归属地查询需要 geoip 扩展依赖")
         return ""
     try:
-        with Reader(settings.AUDIT_GEOIP_DATABASE, locales=["zh-CN", "en"]) as reader:
-            record = reader.city(str(address))
-            names = (record.country.name, record.subdivisions.most_specific.name, record.city.name)
-            return " · ".join(dict.fromkeys(filter(None, names)))
+        db_key = str(db_path)
+        reader = _geo_readers.get(db_key)
+        if reader is None:
+            with _geo_reader_lock:
+                reader = _geo_readers.get(db_key)
+                if reader is None:
+                    reader = Reader(db_path, locales=["zh-CN", "en"])
+                    _geo_readers[db_key] = reader
+        record = reader.city(str(address))
+        names = (record.country.name, record.subdivisions.most_specific.name, record.city.name)
+        return " · ".join(dict.fromkeys(filter(None, names)))
     except (GeoIP2Error, OSError, InvalidDatabaseError, ValueError):
         return ""
 

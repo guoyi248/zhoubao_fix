@@ -6,6 +6,11 @@ interface Original {
 // 跨次进入组会展示保留周报版本元数据，退出再进无需重复请求 /revisions/
 const revisionCache = new Map<string, Original>();
 const maxRevisionCache = 100;
+if (typeof window !== "undefined") {
+  window.addEventListener("weekly:logout", () => {
+    revisionCache.clear();
+  });
+}
 function rememberRevision(revisionId: string, original: Original) {
   revisionCache.set(revisionId, original);
   if (revisionCache.size > maxRevisionCache) {
@@ -18,7 +23,7 @@ function rememberRevision(revisionId: string, original: Original) {
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, Download, FullScreen } from "@element-plus/icons-vue";
+import { ArrowLeft, Download, Maximize2, Minimize2 } from "lucide-vue-next";
 import { ElMessage } from "element-plus";
 import api from "@/utils/api";
 import { enterPresentationFullscreen, exitPresentationFullscreen } from "@/utils/presentation";
@@ -164,7 +169,7 @@ async function preloadAllReports() {
   }
   if (runId === preloadRunId) {
     preloadingAll.value = false;
-    ElMessage.success(`已完成 ${preloadTotal.value} 份周报预加载（本地缓存有效期 2 小时）`);
+    ElMessage.success(`已完成 ${preloadTotal.value} 份周报预加载`);
   }
 }
 
@@ -230,11 +235,15 @@ onUnmounted(() => {
       </nav>
       <footer>
         <button v-if="roster.length > 0" type="button" :disabled="preloadingAll" @click="preloadAllReports">
-          <el-icon><Download /></el-icon>
+          <Download :size="15" />
           {{ preloadingAll ? `预加载中 ${preloadDone}/${preloadTotal}` : (preloadTotal > 0 && preloadDone === preloadTotal ? `已预加载 (${preloadTotal})` : '预加载全部') }}
         </button>
-        <button v-if="nativeAvailable" @click="toggleFullscreen"><el-icon><FullScreen /></el-icon>{{ fullscreen?'退出全屏':'浏览器全屏' }}</button>
-        <button @click="leave"><el-icon><ArrowLeft /></el-icon>退出展示</button>
+        <button v-if="nativeAvailable" @click="toggleFullscreen">
+          <Minimize2 v-if="fullscreen" :size="15" />
+          <Maximize2 v-else :size="15" />
+          {{ fullscreen?'退出全屏':'浏览器全屏' }}
+        </button>
+        <button @click="leave"><ArrowLeft :size="15" />退出展示</button>
       </footer>
     </aside>
     <section class="reader" :aria-label="current ? current.name+'的周报原文' : '周报原文'">
@@ -253,6 +262,6 @@ onUnmounted(() => {
 .presentation{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:clamp(142px,13vw,205px) minmax(0,1fr);background:#e9eeeb;color:var(--ink);overflow:hidden}
 .present-rail{min-height:0;display:flex;flex-direction:column;background:#fff;border-right:1px solid #d5e0d9;padding:22px 10px 10px}
 .present-rail header{padding:0 10px 18px;border-bottom:1px solid var(--line)}.present-rail h1{font-size:17px}.present-rail header p{margin-top:5px;color:var(--muted);font-size:12px}
-.present-rail nav{min-height:0;flex:1;overflow:auto;padding:12px 0}.present-rail button{display:flex;align-items:center;gap:8px;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;text-align:left;color:var(--ink);font-size:14px;overflow-wrap:anywhere}.present-rail button:hover{background:#f1f6f2}.present-rail nav button.active{background:#dfefe5;color:#076646;font-weight:700;box-shadow:inset 3px 0 #167552}.present-rail footer{border-top:1px solid var(--line);padding-top:6px}.present-rail footer button{font-size:12px;color:var(--muted)}.reader{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}.notice{padding:24px;color:var(--muted)}
+.present-rail nav{min-height:0;flex:1;overflow:auto;padding:12px 0}.present-rail button{display:flex;align-items:center;gap:8px;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;text-align:left;color:var(--ink);font-size:14px;overflow-wrap:anywhere}.present-rail button:hover{background:var(--glass-inset)}.present-rail nav button.active{background:var(--soft);color:var(--teal);font-weight:700;box-shadow:inset 3px 0 var(--teal)}.present-rail footer{border-top:1px solid var(--line);padding-top:6px}.present-rail footer button{font-size:12px;color:var(--muted)}.reader{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}.notice{padding:24px;color:var(--muted)}
 @media(max-width:600px){.presentation{grid-template-columns:86px minmax(0,1fr)}.present-rail{padding:12px 4px 6px}.present-rail header{padding:0 4px 10px}.present-rail header h1{font-size:14px}.present-rail header p{font-size:10px}.present-rail button{padding:9px 7px;font-size:13px}.present-rail footer button{font-size:11px;gap:3px}}
 </style>

@@ -74,11 +74,11 @@ function processQueue(error: any, token: string | null = null) {
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<{ code?: string; message?: string; detail?: string }>) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const originalRequest = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
     const detail = error.response?.data;
 
     // 403 CSRF 失败 → 刷新 token 重试一次
-    if (error.response?.status === 403 && !originalRequest._retry) {
+    if (originalRequest && error.response?.status === 403 && !originalRequest._retry) {
       const msg = detail?.detail || detail?.message || "";
       if (msg.includes("CSRF") || msg.includes("csrf")) {
         if (isRefreshingCsrf) {
@@ -110,14 +110,30 @@ api.interceptors.response.use(
     }
 
     // 401 → 跳转登录
-    if (detail?.code === "LOGIN_REQUIRED" && originalRequest.url !== "/me/"
-        && !["/login", "/activate"].includes(window.location.pathname)) {
+    if (detail?.code === "LOGIN_REQUIRED" && originalRequest?.url !== "/me/"
+        && !["/login", "/activate", "/forgot-password", "/reset-password"].includes(window.location.pathname)) {
       window.location.replace("/login");
     }
 
-    // 提取业务错误消息
-    if (detail?.code) {
-      error.message = detail.message || detail.code;
+    // 提取清晰可读的中文业务错误消息
+    if (detail && typeof detail === "object") {
+      if (detail.message) {
+        error.message = detail.message;
+      } else if (detail.detail) {
+        error.message = detail.detail;
+      } else if (detail.code) {
+        error.message = detail.code;
+      }
+    } else if (error.response?.status === 413) {
+      error.message = "文件体积超过服务器允许的最大上限（HTTP 413），请压缩后重试或联系管理员调大上传限制";
+    } else if (error.response?.status === 502 || error.response?.status === 503) {
+      error.message = "后端服务暂时不可用，请稍后重试";
+    } else if (error.response?.status === 504) {
+      error.message = "服务器处理超时，请稍后刷新查看结果";
+    } else if (error.code === "ECONNABORTED") {
+      error.message = "请求超时，请检查网络连接后重试";
+    } else if (!error.response && error.message === "Network Error") {
+      error.message = "网络连接中断或无法连接到服务器，请检查网络后重试";
     }
 
     return Promise.reject(error);

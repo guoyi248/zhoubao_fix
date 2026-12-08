@@ -40,13 +40,15 @@ watch(() => props.anim, (nextAnim) => {
   if (!useVideo.value) return;
   const spec = PET_ANIMATIONS[nextAnim] || PET_ANIMATIONS.idle;
   const current = slots.value[activeSlot.value]!;
+  const standby: 0 | 1 = activeSlot.value === 0 ? 1 : 0;
   if (current.src === spec.src) {
+    // 清理尚未加载完成的备用槽位，防止旧过渡动画随后 loadeddata 反向覆盖当前状态
+    slots.value[standby] = { src: "", loop: true, anim: nextAnim };
     current.anim = nextAnim;
     current.loop = spec.loop;
     playSlot(activeSlot.value);
     return;
   }
-  const standby: 0 | 1 = activeSlot.value === 0 ? 1 : 0;
   slots.value[standby] = { src: spec.src, loop: spec.loop, anim: nextAnim };
 });
 
@@ -68,8 +70,12 @@ function onEnded(index: 0 | 1) {
 }
 
 function onError(index: 0 | 1) {
-  if (index === activeSlot.value && slots.value[index]!.src === PET_ANIMATIONS.idle.src) {
+  const slot = slots.value[index];
+  if (!slot) return;
+  if (index === activeSlot.value && slot.src === PET_ANIMATIONS.idle.src) {
     videoFailed.value = true;
+  } else if (!slot.loop) {
+    emit("ended", slot.anim);
   }
 }
 

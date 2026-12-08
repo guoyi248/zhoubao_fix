@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Search } from "@element-plus/icons-vue";
+import { Search } from "lucide-vue-next";
 import api from "@/utils/api";
 
 interface AuditEntry {

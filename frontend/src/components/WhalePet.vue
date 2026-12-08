@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowDown, ChatDotRound, Close, Minus, Promotion } from "@element-plus/icons-vue";
+import { ChevronDown, CornerDownRight, Footprints, MessageCircle, Minus, Moon, Send, Sun, X } from "lucide-vue-next";
 import axios from "axios";
 import api from "@/utils/api";
 import WhalePetArt from "@/components/WhalePetArt.vue";
@@ -75,6 +75,7 @@ let flying = false;
 let walking = false;
 let walkTargetX = 0;
 let rafId: number | null = null;
+let squashRafId: number | null = null;
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
 let squashTimer: ReturnType<typeof setTimeout> | undefined;
 let ambientTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,8 +89,10 @@ function showBubble(text: string, ms = 3600) {
 
 function triggerSquash(kind: "click" | "land" | "drag", ms = 380) {
   squash.value = "none";
-  if (squashTimer) clearTimeout(squashTimer);
-  requestAnimationFrame(() => {
+  if (squashTimer) { clearTimeout(squashTimer); squashTimer = undefined; }
+  if (squashRafId !== null) { cancelAnimationFrame(squashRafId); squashRafId = null; }
+  squashRafId = requestAnimationFrame(() => {
+    squashRafId = null;
     squash.value = kind;
     if (kind !== "drag") {
       squashTimer = setTimeout(() => { squash.value = "none"; }, ms);
@@ -471,26 +474,38 @@ function onEnter(event: KeyboardEvent) {
   void ask();
 }
 
-const petStyle = computed(() => ({
-  left: `${pos.value.x}px`,
-  top: `${pos.value.y}px`,
-  width: `${petSize()}px`,
-  height: `${petSize()}px`,
-}));
+const viewportW = ref(typeof window !== "undefined" ? window.innerWidth : 1280);
+const viewportH = ref(typeof window !== "undefined" ? window.innerHeight : 800);
+
+const petStyle = computed(() => {
+  const s = viewportW.value <= 600 ? PET_SIZE_MOBILE : PET_SIZE_DESKTOP;
+  return {
+    left: `${pos.value.x}px`,
+    top: `${pos.value.y}px`,
+    width: `${s}px`,
+    height: `${s}px`,
+  };
+});
 
 const chatStyle = computed(() => {
-  const w = Math.min(340, window.innerWidth - 24);
-  const s = petSize();
+  const vw = viewportW.value;
+  const vh = viewportH.value;
+  const w = Math.min(340, vw - 24);
+  const s = vw <= 600 ? PET_SIZE_MOBILE : PET_SIZE_DESKTOP;
   const preferredLeft = pos.value.x + s - w;
-  const left = Math.max(12, Math.min(window.innerWidth - w - 12, preferredLeft));
-  const bottom = Math.max(16, window.innerHeight - pos.value.y + 10);
-  const placeBelow = bottom > window.innerHeight - 280;
+  const left = Math.max(12, Math.min(vw - w - 12, preferredLeft));
+  const bottom = Math.max(16, vh - pos.value.y + 10);
+  const placeBelow = bottom > vh - 280;
   return placeBelow
-    ? { left: `${left}px`, top: `${Math.min(window.innerHeight - 320, pos.value.y + s + 8)}px`, width: `${w}px` }
+    ? { left: `${left}px`, top: `${Math.min(vh - 320, pos.value.y + s + 8)}px`, width: `${w}px` }
     : { left: `${left}px`, bottom: `${bottom}px`, width: `${w}px` };
 });
 
-function onResize() { clampPos(); }
+function onResize() {
+  viewportW.value = window.innerWidth;
+  viewportH.value = window.innerHeight;
+  clampPos();
+}
 
 onMounted(() => {
   pos.value = defaultPos();
@@ -502,6 +517,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   request?.abort();
   if (rafId !== null) cancelAnimationFrame(rafId);
+  if (squashRafId !== null) cancelAnimationFrame(squashRafId);
   if (bubbleTimer) clearTimeout(bubbleTimer);
   if (squashTimer) clearTimeout(squashTimer);
   if (ambientTimer) clearTimeout(ambientTimer);
@@ -521,7 +537,7 @@ onBeforeUnmount(() => {
       aria-label="唤醒大肥鱼桌宠"
       @click="setCompact(false)"
     >
-      <el-icon><ChatDotRound /></el-icon>
+      <MessageCircle :size="20" />
     </button>
 
     <!-- 自由移动桌宠本体 -->
@@ -555,22 +571,24 @@ onBeforeUnmount(() => {
         @pointerdown.stop
         @click.stop="minimize"
       >
-        <el-icon><Minus /></el-icon>
+        <Minus :size="13" />
       </button>
     </div>
 
     <!-- 右键快捷菜单 -->
     <div v-if="menuOpen" class="pet-context-menu" :style="{ left: menuPos.x + 'px', top: menuPos.y + 'px' }" @click.stop>
-      <button type="button" @click="toggleChat">💬 和大肥鱼聊天</button>
+      <button type="button" @click="toggleChat"><MessageCircle :size="14" />和大肥鱼聊天</button>
       <div class="menu-divider"></div>
       <div class="menu-subgrid">
         <button v-for="a in petActions" :key="a.id" type="button" @click="selectAction(a.id)">{{ a.label }}</button>
       </div>
       <div class="menu-divider"></div>
-      <button type="button" @click="toggleSleep">{{ sleeping ? "☀️ 叫醒大肥鱼" : "🌙 让它睡觉" }}</button>
-      <button type="button" @click="toggleRoam">{{ roamEnabled ? "🐾 暂停自由漫游" : "🐾 开启自由漫游" }}</button>
-      <button type="button" @click="resetHome">📍 回到右下角</button>
-      <button type="button" @click="minimize">➖ 收起桌宠</button>
+      <button type="button" @click="toggleSleep">
+        <Sun v-if="sleeping" :size="14" /><Moon v-else :size="14" />{{ sleeping ? "叫醒大肥鱼" : "让它睡觉" }}
+      </button>
+      <button type="button" @click="toggleRoam"><Footprints :size="14" />{{ roamEnabled ? "暂停自由漫游" : "开启自由漫游" }}</button>
+      <button type="button" @click="resetHome"><CornerDownRight :size="14" />回到右下角</button>
+      <button type="button" @click="minimize"><Minus :size="14" />收起桌宠</button>
     </div>
 
     <!-- AI 对话面板 -->
@@ -581,9 +599,9 @@ onBeforeUnmount(() => {
           <h2 id="whale-pet-title">大肥鱼</h2>
           <button ref="actionToggle" type="button" class="pet-action-toggle" :aria-expanded="showActions"
             :aria-controls="showActions ? 'whale-pet-actions' : undefined" @click="showActions = !showActions">
-            换个动作 <el-icon aria-hidden="true"><ArrowDown /></el-icon>
+            换个动作 <ChevronDown :size="13" aria-hidden="true" />
           </button>
-          <button class="pet-icon" type="button" aria-label="关闭对话" title="关闭对话" @click="closeChat"><el-icon><Close /></el-icon></button>
+          <button class="pet-icon" type="button" aria-label="关闭对话" title="关闭对话" @click="closeChat"><X :size="15" /></button>
         </header>
         <div v-if="showActions" id="whale-pet-actions" class="pet-actions" role="group" aria-label="选择桌宠动作">
           <button v-for="action in petActions" :key="action.id" type="button" @click="selectAction(action.id)">
@@ -606,7 +624,7 @@ onBeforeUnmount(() => {
           <textarea ref="input" v-model="draft" aria-label="给大肥鱼发消息" placeholder="给大肥鱼发消息…"
             rows="2" maxlength="2000" @keydown.enter="onEnter"></textarea>
           <button class="pet-send" type="submit" title="发送" aria-label="发送消息" :disabled="busy || !draft.trim()">
-            <el-icon><Promotion /></el-icon>
+            <Send :size="15" />
           </button>
         </form>
         <footer>
@@ -764,7 +782,8 @@ onBeforeUnmount(() => {
 .pet-head { display: flex; flex: none; align-items: center; gap: 6px; padding: 12px 12px 10px 16px; border-bottom: 1px solid #48634d24; }
 .pet-head h2 { flex: 1; font-size: 16px; line-height: 1.4; margin: 0; }
 .pet-action-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid #a5bbac; border-radius: 8px; color: #2a5540; background: transparent; font-size: 12px; cursor: pointer; }
-.pet-action-toggle[aria-expanded="true"] .el-icon { transform: rotate(180deg); }
+.pet-action-toggle svg { transition: transform 0.16s ease; }
+.pet-action-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .pet-actions { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 10px 12px; border-bottom: 1px solid #48634d24; }
 .pet-actions button { padding: 7px 2px; border: 1px solid #c4d6c9; border-radius: 8px; background: rgb(255 255 255 / 70%); color: #234a33; font-size: 13px; cursor: pointer; }
 .pet-actions button:hover, .pet-action-toggle:hover { background: #deecdf; }

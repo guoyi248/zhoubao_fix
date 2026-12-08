@@ -2,7 +2,18 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowRight, Collection, Document, EditPen, Expand, Folder, MoreFilled, Plus, Search } from "@element-plus/icons-vue";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronRight,
+  FileText,
+  Folder,
+  MoreHorizontal,
+  PanelLeftOpen,
+  Pencil,
+  Plus,
+  Search,
+} from "lucide-vue-next";
 import KnowledgeDirectory from "@/components/KnowledgeDirectory.vue";
 import KnowledgeEditor from "@/components/KnowledgeEditor.vue";
 import KnowledgeMarkdown from "@/components/KnowledgeMarkdown.vue";
@@ -244,13 +255,13 @@ onMounted(loadCatalog);
     <header class="page-heading kb-heading">
       <h1 class="page-title">组内知识库</h1>
       <div class="kb-tools">
-        <label class="searchbox"><el-icon><Search /></el-icon>
+        <label class="searchbox"><Search :size="15" :stroke-width="1.8" />
           <input ref="searchInput" v-model="query" type="search" placeholder="搜索全部文档" aria-label="搜索全部文档" maxlength="160" @keydown.esc="query = ''" />
         </label>
         <select v-if="term" class="search-scope" :value="searchScope" aria-label="搜索范围" @change="changeScope"><option value="">全部空间</option><option v-for="space in catalog.roots" :key="space.id" :value="space.id">{{ space.name }}</option></select>
         <el-button v-if="root" :loading="exporting" @click="exportSpace">导出空间</el-button>
         <el-dropdown v-if="user.isAdmin" trigger="click" @command="manageKnowledge"><el-button>管理</el-button><template #dropdown><el-dropdown-menu><el-dropdown-item command="import">导入 ZIP 文档包</el-dropdown-item><el-dropdown-item command="trash">回收站</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
-        <el-button v-if="user.isAdmin && !topic && !term && !missing && !catalogLoading && !catalogError" :icon="Plus" @click="editor?.edit('space')">新建空间</el-button>
+        <el-button v-if="user.isAdmin && !topic && !term && !missing && !catalogLoading && !catalogError" type="primary" @click="editor?.edit('space')"><Plus :size="15" :stroke-width="2" style="margin-right:4px" />新建空间</el-button>
       </div>
     </header>
     <p v-if="catalogError" class="panel" role="alert">{{ catalogError }} <button type="button" class="link-button" @click="loadCatalog">重新载入</button></p>
@@ -261,7 +272,7 @@ onMounted(loadCatalog);
       <p v-else-if="searchError" class="empty-copy" role="alert">{{ searchError }} <button type="button" class="link-button" @click="searchRevision++">重试</button></p>
       <p v-else-if="!results.length" class="empty-copy">没有找到与“{{ term }}”匹配的文档。</p>
       <router-link v-for="item in results" :key="item.id" :to="searchLocation(item.module, item.id)" class="result-link">
-        <el-icon><Document /></el-icon><div><strong><template v-for="(part,index) in highlightParts(item.title)" :key="index"><mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></strong>
+        <FileText :size="16" :stroke-width="1.8" class="result-ico" /><div><strong><template v-for="(part,index) in highlightParts(item.title)" :key="index"><mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></strong>
           <p class="location">{{ catalog.path(item.module).map(t => t.name).join(" / ") }}</p>
           <p v-if="item.excerpt" class="excerpt"><template v-for="(part,index) in highlightParts(item.excerpt)" :key="index"><mark v-if="part.matched">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></p></div>
       </router-link>
@@ -271,16 +282,16 @@ onMounted(loadCatalog);
     <section v-else-if="!topic || !root" aria-label="知识空间" class="space-home">
       <div v-if="catalog.roots.length" v-auto-animate class="space-grid">
         <router-link v-for="space in catalog.roots" :key="space.id" :to="knowledgeLocation(space.id)" class="glass-panel space-card">
-          <span class="space-icon"><el-icon><Collection /></el-icon></span>
+          <span class="space-icon"><BookOpen :size="20" :stroke-width="1.8" /></span>
           <div><h2>{{ space.name }}</h2><p>{{ catalog.spaceSizes.get(space.id)?.folders }} 个目录 · {{ catalog.spaceSizes.get(space.id)?.documents }} 篇文档</p></div>
-          <el-icon class="card-arrow"><ArrowRight /></el-icon>
+          <ArrowRight :size="15" :stroke-width="1.8" class="card-arrow" />
         </router-link>
       </div>
       <p v-else class="panel empty-copy">暂无知识空间。</p>
     </section>
     <div v-else class="glass-panel library">
       <button type="button" class="directory-toggle" aria-controls="knowledge-directory" :aria-expanded="directoryOpen" @click="directoryOpen = !directoryOpen">
-        <el-icon><Expand /></el-icon>{{ directoryOpen ? "收起空间目录" : "浏览空间目录" }}
+        <PanelLeftOpen :size="16" :stroke-width="1.8" />{{ directoryOpen ? "收起空间目录" : "浏览空间目录" }}
       </button>
       <KnowledgeDirectory id="knowledge-directory" :class="{ opened: directoryOpen }"
         :catalog="catalog" :root="root" :topic-id="topic.id" :doc-id="selected?.id" @navigate="directoryOpen = false" />
@@ -288,7 +299,7 @@ onMounted(loadCatalog);
         <nav aria-label="当前位置" class="crumbs">
           <router-link v-if="term" :to="{path:'/knowledge',query:{q:term,scope:searchScope||undefined,page:searchPage>1?searchPage:undefined}}">返回搜索结果</router-link>
           <router-link to="/knowledge" aria-current-value="false">全部空间</router-link>
-          <template v-for="(item, index) in path" :key="item.id"><el-icon><ArrowRight /></el-icon>
+          <template v-for="(item, index) in path" :key="item.id"><ChevronRight :size="12" class="crumb-ico" />
             <router-link :to="knowledgeLocation(item.id)" :aria-current="!selected && index === path.length-1 ? 'page' : undefined">{{ item.name }}</router-link>
           </template>
           <span v-if="selected" class="reader-only" aria-current="page">{{ selected.title }}</span>
@@ -297,9 +308,9 @@ onMounted(loadCatalog);
           <header class="content-head"><div><h2>{{ article.title }}</h2><time :datetime="article.updated_at">更新于 {{ updated(article.updated_at) }}</time></div>
             <div v-if="user.isAdmin" class="content-actions">
               <button class="link-button" type="button" @click="historyPanel?.showHistory(article)">历史版本</button>
-              <button class="link-button" type="button" @click="editor?.edit('document', article.module, article)"><el-icon><EditPen /></el-icon>编辑</button>
+              <button class="link-button" type="button" @click="editor?.edit('document', article.module, article)"><Pencil :size="14" :stroke-width="1.85" />编辑</button>
               <el-dropdown trigger="click" @command="removeItem(true)">
-                <button class="icon-button" type="button" aria-label="更多文档操作"><el-icon><MoreFilled /></el-icon></button>
+                <button class="icon-button" type="button" aria-label="更多文档操作"><MoreHorizontal :size="16" /></button>
                 <template #dropdown><el-dropdown-menu><el-dropdown-item>移入回收站</el-dropdown-item></el-dropdown-menu></template>
               </el-dropdown>
             </div>
@@ -314,22 +325,22 @@ onMounted(loadCatalog);
             <p>{{ children.filter(c => c.isFolder).length }} 个子目录 · {{ topic.documents.length }} 篇文档</p></div>
             <div v-if="user.isAdmin" class="content-actions">
               <el-dropdown trigger="click" @command="folderAction">
-                <el-button :icon="Plus" type="primary" size="small">新建</el-button>
+                <el-button type="primary" size="small"><Plus :size="14" :stroke-width="2" style="margin-right:4px" />新建</el-button>
                 <template #dropdown><el-dropdown-menu><el-dropdown-item command="folder">新建子目录</el-dropdown-item>
                   <el-dropdown-item command="document">新建文档</el-dropdown-item></el-dropdown-menu></template>
               </el-dropdown>
               <el-dropdown trigger="click" @command="folderAction">
-                <button type="button" class="icon-button" aria-label="管理当前位置"><el-icon><MoreFilled /></el-icon></button>
+                <button type="button" class="icon-button" aria-label="管理当前位置"><MoreHorizontal :size="16" /></button>
                 <template #dropdown><el-dropdown-menu><el-dropdown-item command="edit">编辑{{ topic.parent ? "目录" : "空间" }}</el-dropdown-item>
                   <el-dropdown-item command="remove" :disabled="children.length > 0">删除空{{ topic.parent ? "目录" : "空间" }}</el-dropdown-item></el-dropdown-menu></template>
               </el-dropdown>
             </div>
           </header>
           <router-link v-for="item in children" :key="item.id" class="child-link" :to="knowledgeLocation(item.module, item.isFolder ? undefined : item.id)">
-            <el-icon :class="{ 'folder-ink': item.isFolder }"><component :is="item.isFolder ? Folder : Document" /></el-icon><span>{{ item.title }}</span>
+            <component :is="item.isFolder ? Folder : FileText" :size="16" :stroke-width="1.8" class="child-ico" :class="{ 'folder-ink': item.isFolder }" /><span>{{ item.title }}</span>
             <small v-if="item.isFolder">{{ catalog.children(item.id).length }} 项内容</small>
             <small v-else-if="catalog.byDocument.has(item.id)">{{ updated(catalog.byDocument.get(item.id)!.updated_at) }}</small>
-            <el-icon class="card-arrow"><ArrowRight /></el-icon>
+            <ArrowRight :size="14" :stroke-width="1.8" class="card-arrow" />
           </router-link>
           <p v-if="!children.length" class="empty-copy">此位置还没有目录或文档。</p>
         </div>
@@ -350,33 +361,49 @@ onMounted(loadCatalog);
 .searchbox input { flex:1; min-width:0; border:0; outline:0; background:none; color:var(--ink); font-size:14px; line-height:1.4; }
 .kb-tools { display:flex; align-items:center; gap:9px; min-width:0; }
 .reader-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.space-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr)); gap:13px; }
-.space-card { display:flex; align-items:center; gap:15px; min-width:0; border:1px solid var(--glass-edge); border-radius:12px; color:var(--ink); text-decoration:none; padding:22px 18px; }
-.space-card:hover { border-color:#83a78b; }
-.space-icon { flex:none; display:grid; place-items:center; width:42px; height:48px; color:#40724f; background:#e6f0e2; border-radius:8px; font-size:23px; }
-.space-card h2 { font-size:17px; line-height:1.45; overflow-wrap:anywhere; }
-.space-card p, .content-head p, .content-head time { display:block; color:var(--muted); font-size:12px; margin-top:5px; }
-.card-arrow { margin-left:auto; flex:none; font-size:12px; color:#718575; }
-.library { display:grid; grid-template-columns:clamp(200px,22%,278px) minmax(0,1fr); border:1px solid var(--glass-edge); border-radius:12px; overflow:clip; min-height:min(63vh,540px); }
-.directory-toggle { display:none; }
-.reading-pane { min-width:0; padding:clamp(18px,2.8vw,42px); background:rgb(248 252 247 / 72%); }
+.space-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.space-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  text-decoration: none;
+  padding: 22px 20px;
+  transition: transform var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out);
+}
+.space-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--glass-edge-hover);
+  box-shadow: var(--glass-shadow-hover);
+}
+.space-card:hover .card-arrow { transform: translateX(3px); color: var(--teal); }
+.space-icon { flex: none; display: grid; place-items: center; width: 44px; height: 48px; color: var(--teal); background: var(--soft); border-radius: 10px; font-size: 22px; }
+.space-card h2 { font-family: var(--font-serif); font-size: 17.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.space-card p, .content-head p, .content-head time { display: block; color: var(--muted); font-size: 12.5px; margin-top: 5px; }
+.card-arrow { margin-left: auto; flex: none; font-size: 13px; color: var(--muted-subtle); transition: transform var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out); }
+.library { display: grid; grid-template-columns: clamp(210px, 22%, 278px) minmax(0, 1fr); border: 1px solid var(--glass-edge); border-radius: var(--radius-lg); overflow: clip; min-height: min(65vh, 560px); }
+.directory-toggle { display: none; }
+.reading-pane { min-width: 0; padding: clamp(20px, 2.8vw, 40px); background: transparent; }
 .crumbs { display:flex; flex-wrap:wrap; gap:5px 7px; align-items:center; margin-bottom:22px; color:var(--muted); font-size:12px; line-height:1.6; }
 .crumbs a { text-decoration:none; color:#2c4437; }
 .crumbs a:hover { text-decoration:underline; }
-.crumbs .el-icon { font-size:9px; }
 .crumbs span, .crumbs a { overflow-wrap:anywhere; }
 .crumbs [aria-current=page] { color:var(--ink); }
 .content-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; padding-bottom:18px; margin-bottom:18px; border-bottom:1px solid var(--line); }
 .content-head h2 { font-size:clamp(21px,2vw,30px); line-height:1.45; overflow-wrap:anywhere; }
 .content-actions { display:flex; flex:none; align-items:center; gap:9px; }
-.child-link { display:flex; align-items:center; gap:12px; padding:12px 6px; border-bottom:1px solid #e9eee7; color:var(--ink); text-decoration:none; font-size:14px; overflow-wrap:anywhere; }
-.child-link:hover, .result-link:hover { background:var(--glass-inset); }
-.child-link > .el-icon:first-child { font-size:18px; color:#607467; flex:none; }
-.child-link > .el-icon.folder-ink { color:#478057; }
-.child-link small { margin-left:auto; flex:none; color:var(--muted); font-size:12px; }
-.child-link .card-arrow { margin-left:0; }
-.result-link { display:flex; gap:10px; padding:14px 8px; border-top:1px solid var(--line); color:var(--ink); text-decoration:none; overflow-wrap:anywhere; }
-.result-link > .el-icon { flex:none; margin-top:3px; color:var(--teal); }
+.child-link { display: flex; align-items: center; gap: 11px; padding: 12px 8px; border-radius: 8px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 14px; overflow-wrap: anywhere; transition: background-color 140ms var(--ease-out); }
+.child-link:hover, .result-link:hover { background: rgb(255 255 255 / 66%); }
+.child-ico { color: var(--muted); flex: none; }
+.child-ico.folder-ink { color: var(--teal); }
+.child-link small { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; }
+.child-link .card-arrow { margin-left: 0; }
+.result-link { display: flex; gap: 10px; padding: 14px 8px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.result-ico { flex: none; margin-top: 3px; color: var(--teal); }
+.crumb-ico { color: var(--muted-subtle); flex: none; }
 .result-link strong { font-size:15px; }
 .location, .excerpt { font-size:12px; color:var(--muted); line-height:1.55; margin-top:4px; }
 .excerpt { color:#455a4c; font-size:13px; white-space:normal; }

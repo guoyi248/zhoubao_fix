@@ -20,9 +20,25 @@ CSRF_COOKIE_SECURE = False
 CSRF_COOKIE_HTTPONLY = False  # 前端 SPA 需要读取 CSRF cookie
 SECURE_HSTS_SECONDS = 0
 
-# 静态文件
+# 静态文件（Django 5.2+ 使用 STORAGES）
 STATIC_ROOT = BASE_DIR / "staticfiles"  # noqa: F405
-STATICFILES_STORAGE = "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage",
+    },
+}
+
+# 跨 Worker 共享缓存（用于 Session、密码重置令牌、限流与 GitHub 树缓存）
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ.get("CACHE_REDIS_URL") or os.environ.get("REDIS_URL", "redis://redis:6379/2"),  # noqa: F405
+        "KEY_PREFIX": "weekly_report",
+    }
+}
 
 # Celery
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")  # noqa: F405

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ArrowRight, Collection, Document, Folder, FolderOpened, House } from "@element-plus/icons-vue";
+import { BookOpen, ChevronRight, FileText, Folder, FolderOpen, Home } from "lucide-vue-next";
 import { knowledgeLocation, type KnowledgeIndex, type Topic } from "@/utils/knowledgeTree";
 
 const props = defineProps<{ catalog: KnowledgeIndex; root: Topic; topicId: string; docId?: string }>();
@@ -28,33 +28,34 @@ function toggle(id: string) {
   if (expanded.value.has(id)) expanded.value.delete(id);
   else expanded.value.add(id);
 }
-function switchSpace(event: Event) {
-  const id = (event.target as HTMLSelectElement).value;
+function switchSpace(id: string) {
   router.push(id ? knowledgeLocation(id) : { path: "/knowledge" });
 }
 </script>
 
 <template>
   <aside class="directory">
-    <label class="space-switch"><el-icon><Collection /></el-icon>
-      <select :value="root.id" aria-label="切换知识空间" @change="switchSpace">
-        <option value="">全部空间</option>
-        <option v-for="item in catalog.roots" :key="item.id" :value="item.id">{{ item.name }}</option>
-      </select></label>
+    <div class="space-switch">
+      <BookOpen :size="16" :stroke-width="1.8" class="switch-icon" aria-hidden="true" />
+      <el-select :model-value="root.id" class="space-select" aria-label="切换知识空间" @change="switchSpace">
+        <el-option value="" label="全部空间" />
+        <el-option v-for="item in catalog.roots" :key="item.id" :value="item.id" :label="item.name" />
+      </el-select>
+    </div>
     <nav aria-label="空间目录" class="tree-nav">
       <router-link :to="knowledgeLocation(root.id)" class="root-link" :aria-current="root.id === topicId && !docId ? 'page' : undefined" @click="emit('navigate')">
-        <el-icon><House /></el-icon><span>空间首页</span>
+        <Home :size="15" :stroke-width="1.8" class="tree-ico" /><span>空间首页</span>
       </router-link>
       <div v-for="row in rows" :key="row.id" class="tree-row"
         :class="{ current: row.isFolder ? topicId === row.id && !docId : docId === row.id }"
         :style="{ paddingInlineStart: Math.min(row.depth, 8) * 10 + 'px' }">
         <button v-if="row.isFolder" type="button" class="branch" :aria-expanded="expanded.has(row.id)"
           :aria-label="(expanded.has(row.id) ? '收起' : '展开') + row.title" @click="toggle(row.id)">
-          <el-icon><ArrowRight /></el-icon></button>
+          <ChevronRight :size="12" :stroke-width="2" class="branch-ico" /></button>
         <router-link :to="knowledgeLocation(row.module, row.isFolder ? undefined : row.id)"
           :class="{ 'doc-link': !row.isFolder }" @click="emit('navigate')"
           :aria-current="(row.isFolder ? row.id === topicId && !docId : row.id === docId) ? 'page' : undefined" :title="row.title">
-          <el-icon><component :is="row.isFolder ? (expanded.has(row.id) ? FolderOpened : Folder) : Document" /></el-icon>
+          <component :is="row.isFolder ? (expanded.has(row.id) ? FolderOpen : Folder) : FileText" :size="15" :stroke-width="1.75" class="tree-ico" />
           <span>{{ row.title }}</span>
         </router-link>
       </div>
@@ -65,22 +66,40 @@ function switchSpace(event: Event) {
 
 <style scoped>
 .directory { min-width:0; background:var(--glass-inset); border-right:1px solid var(--line); }
-.space-switch { display:flex; align-items:center; gap:9px; margin:17px 13px 12px; padding:8px 9px; background:var(--glass-field); border:1px solid var(--line); border-radius:6px; color:var(--teal); }
-.space-switch select { width:100%; min-width:0; color:var(--ink); font-size:14px; font-weight:630; border:0; background:transparent; cursor:pointer; }
+.space-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 12px 10px;
+}
+.switch-icon {
+  flex: none;
+  color: var(--teal);
+  font-size: 16px;
+}
+.space-select {
+  flex: 1;
+  min-width: 0;
+}
+.space-select :deep(.el-select__wrapper) {
+  min-height: 34px;
+  font-weight: 600;
+}
 .tree-nav { position:sticky; top:8px; max-height:calc(100dvh - 24px); overflow:auto; scrollbar-width:thin; padding:0 7px 16px; }
-.tree-row, .root-link { display:flex; align-items:stretch; border-radius:5px; margin:1px 0; }
-.tree-row:hover, .root-link:hover { background:rgb(198 221 195 / 40%); }
-.root-link, .tree-row a { display:flex; align-items:flex-start; gap:7px; min-width:0; text-decoration:none; color:#405549; font-size:13px; line-height:1.5; }
-.root-link { padding:8px 10px; margin-bottom:5px; }
-.tree-row a { flex:1; padding:6px 5px 6px 0; }
-.tree-row a.doc-link { padding-left:20px; }
-.tree-row a span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tree-row .el-icon, .root-link .el-icon { flex:none; margin-top:2px; font-size:15px; }
-.tree-row.current, .root-link[aria-current] { background:rgb(193 218 191 / 61%); }
-.tree-row.current a, .root-link[aria-current] { color:#235f38; font-weight:650; }
-.branch { flex:0 0 20px; display:grid; place-items:center; padding:0; border:0; background:transparent; color:#617365; }
-.branch .el-icon { font-size:10px; margin:0; }
-.branch[aria-expanded=true] .el-icon { transform:rotate(90deg); }
+.tree-row, .root-link { display: flex; align-items: stretch; border-radius: 7px; margin: 1.5px 0; transition: background-color 140ms var(--ease-out); }
+.tree-row:hover, .root-link:hover { background: rgb(255 255 255 / 65%); }
+.root-link, .tree-row a { display: flex; align-items: center; gap: 8px; min-width: 0; text-decoration: none; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.root-link { padding: 8px 10px; margin-bottom: 5px; }
+.tree-row a { flex: 1; padding: 6px 6px 6px 0; }
+.tree-row a.doc-link { padding-left: 20px; }
+.tree-row a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-ico { flex: none; opacity: 0.8; }
+.tree-row.current, .root-link[aria-current] { background: rgb(255 255 255 / 92%); box-shadow: 0 1px 4px rgb(16 44 32 / 8%); }
+.tree-row.current a, .root-link[aria-current] { color: var(--teal); font-weight: 600; }
+.tree-row.current .tree-ico, .root-link[aria-current] .tree-ico { opacity: 1; color: var(--teal); }
+.branch { flex: 0 0 20px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.branch-ico { transition: transform 160ms var(--ease-out); }
+.branch[aria-expanded=true] .branch-ico { transform: rotate(90deg); }
 .tree-empty { padding:9px 12px; color:var(--muted); font-size:13px; }
 @media(max-width:780px) {
   .directory { border:0; border-bottom:1px solid var(--line); }

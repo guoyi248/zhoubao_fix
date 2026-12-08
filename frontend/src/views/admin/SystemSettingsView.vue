@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import api from "@/utils/api";
 import AttachmentLimitsForm from "./AttachmentLimitsForm.vue";
 import AppearanceSettingsForm from "./AppearanceSettingsForm.vue";
+import GitHubSettingsForm from "./GitHubSettingsForm.vue";
 
 type Section = "model" | "mail";
 type Provider = "openai_compatible" | "ollama" | "glm";
@@ -36,6 +37,7 @@ function insertToken(token: string) {
     const end = el.selectionEnd;
     draft.value.mail.body_template = current.slice(0, start) + token + current.slice(end);
     requestAnimationFrame(() => {
+      if (!el.isConnected) return;
       el.focus();
       el.setSelectionRange(start + token.length, start + token.length);
     });
@@ -71,7 +73,8 @@ const loadError = ref("");
 const week = ["星期一","星期二","星期三","星期四","星期五","星期六","星期日"];
 const showLimits = computed(() => route.query.section === "attachments");
 const showAppearance = computed(() => route.query.section === "appearance");
-const showIntegration = computed(() => !showLimits.value && !showAppearance.value);
+const showGitHub = computed(() => route.query.section === "github");
+const showIntegration = computed(() => !showLimits.value && !showAppearance.value && !showGitHub.value);
 const active = computed(() => draft.value?.[section.value]);
 function chooseOnlineVendor(id: string) {
   if (!draft.value) return;
@@ -141,7 +144,7 @@ async function load() {
   } catch (e: any) { loadError.value = e.message || "配置读取失败"; }
   finally { loading.value = false; }
 }
-function choose(group: Section | "attachments" | "appearance") {
+function choose(group: Section | "attachments" | "appearance" | "github") {
   void router.replace({query:{...route.query,section:group}});
 }
 function providerChanged(provider: Provider) {
@@ -197,10 +200,12 @@ onMounted(load);
         <button type="button" :aria-pressed="showIntegration && section==='mail'" @click="choose('mail')">邮箱提醒</button>
         <button type="button" :aria-pressed="showLimits" @click="choose('attachments')">附件限制</button>
         <button type="button" :aria-pressed="showAppearance" @click="choose('appearance')">外观与命名</button>
+        <button type="button" :aria-pressed="showGitHub" @click="choose('github')">GitHub 仓库</button>
       </nav>
     </header>
     <KeepAlive><AttachmentLimitsForm v-if="showLimits" /></KeepAlive>
     <KeepAlive><AppearanceSettingsForm v-if="showAppearance" /></KeepAlive>
+    <KeepAlive><GitHubSettingsForm v-if="showGitHub" /></KeepAlive>
     <template v-if="showIntegration">
     <p v-if="loadError" role="alert" class="panel">{{ loadError }} <button class="link-button" @click="load">重试</button></p>
     <p v-else-if="loading || !draft || !active" class="panel" role="status">正在读取设置…</p>
@@ -208,7 +213,7 @@ onMounted(load);
       <fieldset :disabled="saving">
         <div class="enable-row">
           <div><h2 id="enable-service">{{ section==='model' ? '启用 AI 服务' : '启用定时邮件提醒' }}</h2>
-            <p id="enable-hint">{{ section==='model' ? '周报总结与桌宠对话共用' : '向未交周报的成员自动发送提醒' }}</p></div>
+            <p id="enable-hint">{{ section==='model' ? '周报总结与桌宠对话共用' : '按时提醒未交成员' }}</p></div>
           <el-switch v-model="active.enabled" aria-labelledby="enable-service" />
         </div>
         <template v-if="section==='model'">
@@ -294,19 +299,19 @@ onMounted(load);
 .settings-heading{display:grid;gap:10px;border:1px solid var(--glass-edge);border-radius:13px;padding:clamp(16px,2.3vw,26px) clamp(18px,3vw,32px) 0}
 .settings-tabs{display:flex;flex-wrap:wrap;gap:0 18px}
 .settings-tabs button{border:0;border-bottom:2px solid transparent;padding:8px 3px 12px;background:transparent;color:var(--muted);font-weight:600}
-.settings-tabs button[aria-pressed=true]{color:var(--teal);border-color:#408565}.settings-panel{padding:clamp(18px,3vw,32px);max-width:860px}
+.settings-tabs button[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}.settings-panel{padding:clamp(18px,3vw,32px);max-width:860px}
 fieldset{border:0;margin:0;padding:0;min-width:0}.enable-row,footer{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .enable-row{border-bottom:1px solid var(--line);padding-bottom:16px}.enable-row h2{font-size:17px;margin:0}.enable-row p,.setting-fields small{font-size:13px;font-weight:400;color:var(--muted);margin:4px 0 0;line-height:1.5}
 .switch-label{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:13px}
 .switch-label input{appearance:none;position:relative;width:36px;height:21px;margin:0;border:1px solid #899a91;border-radius:15px;background:#e1e7e2}
 .switch-label input:before{content:'';position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:100%;background:#fff;box-shadow:0 1px 3px #59685b50}
-.switch-label input:checked{background:#347855;border-color:#347855}.switch-label input:checked:before{left:17px}
+.switch-label input:checked{background:var(--teal);border-color:var(--teal)}.switch-label input:checked:before{left:17px}
 .settings-panel h3{font-size:15px;margin:22px 0 10px}.provider-options,.setting-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .provider-field{margin:18px 0}.provider-field legend{font-size:13px;font-weight:600;margin-bottom:7px;padding:0}
-.provider-options{display:flex;gap:6px;flex-wrap:wrap}.provider-options label{cursor:pointer;display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:7px 11px;border-radius:6px;font-size:13px}
-.provider-options label.chosen{border-color:#83a78b;background:rgb(202 226 201 / 53%)}.provider-options input,.check-field input{accent-color:#337855}.mail-schedule{margin-top:18px}.config-source{color:var(--muted)}
+.provider-options{display:flex;gap:8px;flex-wrap:wrap}.provider-options label{cursor:pointer;display:flex;align-items:center;gap:6px;border:1px solid var(--line-strong);padding:8px 12px;border-radius:10px;font-size:13px;background:var(--glass-field)}
+.provider-options label.chosen{border-color:var(--teal);background:var(--soft);color:var(--teal);font-weight:600}.provider-options input,.check-field input{accent-color:var(--teal)}.mail-schedule{margin-top:18px}.config-source{color:var(--muted)}
 .setting-fields>label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.setting-fields .wide{grid-column:1/-1}
-.setting-fields input:not([type=checkbox]),.setting-fields select,.setting-fields textarea{border:1px solid #a7b9ad;border-radius:6px;background:rgb(255 255 255 / 68%);color:var(--ink);width:100%;padding:9px 11px;min-height:39px;font:inherit;font-weight:400}
+.setting-fields input:not([type=checkbox]),.setting-fields select,.setting-fields textarea{border:1px solid var(--line-strong);border-radius:10px;background:var(--glass-field);color:var(--ink);width:100%;padding:9px 12px;min-height:39px;font:inherit;font-weight:400}
 .setting-fields textarea{resize:vertical;line-height:1.6}
 .token-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .token-chip{border:1px solid var(--line);border-radius:99px;background:var(--glass-field);color:var(--teal);padding:3px 9px;font-size:12px;font-weight:500}

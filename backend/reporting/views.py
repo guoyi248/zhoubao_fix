@@ -279,6 +279,19 @@ def _require_admin(user):
         raise PermissionDeniedError()
 
 
+def _require_active_member(user):
+    from accounts.models import AccountStatus
+    if not user.is_authenticated or not user.is_active or user.account_status != AccountStatus.ACTIVE:
+        raise PermissionDeniedError()
+
+
+_PUBLISHED_REPORT_STATUSES = {
+    ReportStatus.SUBMITTED,
+    ReportStatus.RESUBMITTED,
+    ReportStatus.ARCHIVED,
+}
+
+
 @api_view(["GET"])
 def admin_list_reports(request):
     """GET /api/v1/admin/reports —— 管理员查看全员已提交周报。"""
@@ -413,9 +426,7 @@ def set_reminder_preference(request, user_id):
     return Response({"id": member.pk, "enabled": member.weekly_reminders_enabled})
 
 
-@api_view(["GET"])
-def admin_week_overview(request):
-    _require_admin(request.user)
+def _build_week_overview(request):
     current = current_period()
     period = current
     if requested := request.query_params.get("period"):
@@ -449,3 +460,37 @@ def admin_week_overview(request):
         "submitted": submitted_data,
         "missing": [{"id": u.pk, "name": u.display_name} for u in missing_members(period)] if is_current else [],
     })
+
+
+@api_view(["GET"])
+def admin_week_overview(request):
+    _require_admin(request.user)
+    return _build_week_overview(request)
+
+
+@api_view(["GET"])
+def team_week_overview(request):
+    """GET /api/v1/me/reports/team/overview —— 组内全员共享查看每周团队周报总览。"""
+    _require_active_member(request.user)
+    return _build_week_overview(request)
+
+
+@api_view(["GET"])
+def team_get_report(request, report_id):
+    """GET /api/v1/me/reports/team/{id} —— 组内成员只读查看任意已提交的团队周报详情。"""
+    _require_active_member(request.user)
+    report = get_object_or_404(WeeklyReport, id=report_id)
+    if report.status not in _PUBLISHED_REPORT_STATUSES or not report.current_revision_id:
+        raise PermissionDeniedError()
+    return Response(WeeklyReportDetailSerializer(report, context={"published": True}).data)
+
+
+@api_view(["GET"])
+def team_get_revision(request, report_id, revision_id):
+    """GET /api/v1/me/reports/team/{id}/revisions/{revision_id} —— 组内成员只读查看已提交修订版。"""
+    _require_active_member(request.user)
+    report = get_object_or_404(WeeklyReport, id=report_id)
+    if report.status not in _PUBLISHED_REPORT_STATUSES or not report.current_revision_id:
+        raise PermissionDeniedError()
+    revision = get_object_or_404(WeeklyReportRevision, id=revision_id, report=report)
+    return Response(RevisionDetailSerializer(revision).data)

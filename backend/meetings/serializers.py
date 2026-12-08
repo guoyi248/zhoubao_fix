@@ -142,7 +142,8 @@ class MeetingListSerializer(serializers.ModelSerializer):
         ]
 
     def get_snapshot_count(self, obj):
-        return obj.report_snapshots.count()
+        annotated = getattr(obj, "snapshot_count_annotated", None)
+        return annotated if annotated is not None else obj.report_snapshots.count()
 
 
 class MarkDiscussedSerializer(serializers.Serializer):

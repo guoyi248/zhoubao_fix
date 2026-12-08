@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { MagicStick, Refresh } from "@element-plus/icons-vue";
+import { RefreshCw, Sparkles } from "lucide-vue-next";
 import api from "@/utils/api";
 const route = useRoute();
 const emit=defineEmits<{ loaded:[revision:string, status:string] }>();
-const props=defineProps<{revisionId:string}>();
+const props=defineProps<{revisionId:string; readonly?:boolean}>();
 interface Item { id:string;item_type:string;title:string;detail:string;human_status:string }
 interface Result {status:string;input_warnings?:string[];summary?:string;items?:Item[];model_name?:string;enabled?:boolean;error_message?:string}
 const result=ref<Result>();const error=ref("");const working=ref(false);const refresh=ref(0);
@@ -31,9 +31,9 @@ async function generate(){
 <template>
   <section class="summary-box" aria-label="AI 进展总结" aria-live="polite">
     <header class="panel-head">
-      <h3><el-icon aria-hidden="true"><MagicStick /></el-icon>AI 进展总结</h3>
-      <button v-if="result?.enabled && !pending && !error" class="link-button" :disabled="working" @click="generate">
-        <el-icon aria-hidden="true"><Refresh /></el-icon>{{ working ? '请求中…' : result.status==='completed' ? '重新生成' : '生成总结' }}
+      <h3><Sparkles :size="16" :stroke-width="1.85" class="sum-ico" aria-hidden="true" />AI 进展总结</h3>
+      <button v-if="!readonly && result?.enabled && !pending && !error" class="link-button" :disabled="working" @click="generate">
+        <RefreshCw :size="13" :stroke-width="1.9" aria-hidden="true" />{{ working ? '请求中…' : result.status==='completed' ? '重新生成' : '生成总结' }}
       </button>
     </header>
     <p v-if="error" class="muted">{{ error }} <button class="link-button" @click="refresh++">重试</button></p>
@@ -54,10 +54,10 @@ async function generate(){
 </template>
 
 <style scoped>
-.summary-box { padding:15px 18px; min-width:0; border:1px solid #d2e3d3; background:#f3f8f1; border-radius:9px; }
-.summary-box .panel-head { gap:10px; margin:0 0 9px; }
-.summary-box h3 { display:flex; align-items:center; gap:7px; font-size:15px; }
-.summary-box h3 .el-icon { color:var(--teal); }
+.summary-box { padding: 16px 20px; min-width: 0; border: 1px solid var(--line); background: var(--glass-inset); border-radius: 12px; }
+.summary-box .panel-head { gap: 10px; margin: 0 0 10px; }
+.summary-box h3 { display: flex; align-items: center; gap: 7px; font-family: var(--font-serif); font-size: 15.5px; color: var(--ink); }
+.sum-ico { color: var(--teal); }
 .summary-lead { color:var(--ink); font-size:14px; line-height:1.8; white-space:pre-line; overflow-wrap:anywhere; }
 .summary-group { margin-top:12px; font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
 .summary-group h4 { font-size:13px; }

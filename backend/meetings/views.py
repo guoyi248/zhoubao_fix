@@ -6,7 +6,10 @@
 - 行动项 CRUD
 """
 
+import uuid
+
 from django.db import transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -15,7 +18,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from reporting.models import ReportingPeriod, WeeklyReport, ReportStatus
-from common.exceptions import PermissionDeniedError, ObjectNotFound
+from common.exceptions import PermissionDeniedError
 
 from .models import (
     Meeting,
@@ -141,7 +144,14 @@ def create_meeting(request):
 def get_meeting(request, meeting_id):
     """GET /api/v1/admin/meetings/{id}"""
     _require_admin(request.user)
-    meeting = get_object_or_404(Meeting, id=meeting_id)
+    meeting = get_object_or_404(
+        Meeting.objects.select_related("reporting_period", "created_by").prefetch_related(
+            "report_snapshots",
+            "action_items__owner",
+            "action_items__created_by",
+        ),
+        id=meeting_id,
+    )
     return Response(MeetingDetailSerializer(meeting).data)
 
 
@@ -151,7 +161,16 @@ def list_meetings(request):
     _require_admin(request.user)
 
     period = request.GET.get("period")
-    qs = Meeting.objects.select_related("reporting_period", "created_by").order_by("-created_at")
+    if period:
+        try:
+            uuid.UUID(str(period))
+        except ValueError:
+            return Response({"code": "INVALID_PERIOD", "message": "无效的周期参数"}, status=400)
+    qs = (
+        Meeting.objects.select_related("reporting_period", "created_by")
+        .annotate(snapshot_count_annotated=Count("report_snapshots"))
+        .order_by("-created_at")
+    )
 
     if period:
         qs = qs.filter(reporting_period_id=period)

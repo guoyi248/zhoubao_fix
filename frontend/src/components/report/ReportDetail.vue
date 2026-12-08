@@ -13,6 +13,7 @@ interface Revision {
   confirmed_pdf_attachment_id: string | null;
 }
 interface Report {
+  owner_id?: number;
   owner_name: string;
   owner_department: string;
   status: string;
@@ -20,8 +21,15 @@ interface Report {
   draft_content_json: Record<string, unknown>;
   revisions: Revision[];
 }
-const props = defineProps<{ reportId: string; adminView?: boolean }>();
-const prefix = computed(() => props.adminView ? "/admin/reports" : "/me/reports");
+import { useUserStore } from "@/stores/user";
+const userStore = useUserStore();
+const props = defineProps<{ reportId: string; adminView?: boolean; teamView?: boolean }>();
+const prefix = computed(() =>
+  props.adminView ? "/admin/reports" : props.teamView ? "/me/reports/team" : "/me/reports",
+);
+const canManageSummary = computed(
+  () => userStore.isAdmin || !props.teamView || report.value?.owner_id === userStore.user?.id,
+);
 const report = ref<Report>();
 const revisionId = ref("");
 const content = ref<Record<string, unknown>>({});
@@ -77,7 +85,7 @@ async function load() {
       await loadVersion(latest);
     } else {
       content.value = data.draft_content_json;
-      if (!props.adminView) {
+      if (!props.adminView && !props.teamView) {
         const files = await api.get("/me/reports/" + props.reportId + "/attachments");
         if (token === generation) previewId.value = files.data.find((a: any) => a.preview_status?.available)?.id || "";
       }
@@ -88,7 +96,7 @@ async function load() {
     if (token === generation) loading.value = false;
   }
 }
-watch(() => [props.reportId, props.adminView], load, { immediate: true });
+watch(() => [props.reportId, props.adminView, props.teamView], load, { immediate: true });
 </script>
 <template>
   <article class="detail" v-loading="loading">
@@ -112,7 +120,7 @@ watch(() => [props.reportId, props.adminView], load, { immediate: true });
         <button type="button" :aria-pressed="section==='original'" :class="{chosen:section==='original'}" @click="section='original'">周报原文</button>
         <button type="button" :aria-pressed="section==='summary'" :class="{chosen:section==='summary'}" @click="section='summary'">AI 总结</button>
       </div>
-      <ProgressSummary v-if="section==='summary' && revisionId" :revision-id="revisionId" />
+      <ProgressSummary v-if="section==='summary' && revisionId" :revision-id="revisionId" :readonly="!canManageSummary" />
       <section v-else-if="!loading && (previewId || hasText)" class="original">
         <header class="panel-head">
           <div v-if="previewId && hasText" role="group" aria-label="选择周报内容">
@@ -134,8 +142,8 @@ watch(() => [props.reportId, props.adminView], load, { immediate: true });
 .detail .panel-head, .content-choices { margin:0; }
 .detail h2 { font-size:20px; overflow-wrap:anywhere; }
 .version-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; color:var(--muted); font-size:13px; }
-.original { min-width:0; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
-.original .panel-head { padding:7px 12px; background:#f4f7f3; flex-wrap:wrap; }
+.original { min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.original .panel-head { padding: 9px 14px; background: var(--glass-inset); flex-wrap: wrap; }
 .original .panel-head:empty { display:none; }
 .original [role="group"] { display:flex; gap:14px; }
 .original [aria-pressed="true"] { color:var(--ink); font-weight:700; }

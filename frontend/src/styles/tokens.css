@@ -55,35 +55,35 @@
   --paper: #ffffff;
   --rail-bg: #eef5f0;
 
-  /* ── 克制玻璃拟态与光影层级（与任意壁纸解耦）──────────────────────────── */
-  --glass-fill: rgb(252 254 252 / 80%);
-  --glass-fill-elevated: rgb(255 255 255 / 88%);
-  --glass-rail: rgb(246 250 247 / 84%);
-  --glass-topbar: rgb(248 252 249 / 76%);
-  --glass-inset: rgb(240 247 243 / 62%);
-  --glass-field: rgb(255 255 255 / 88%);
-  --glass-edge: rgb(255 255 255 / 82%);
+  /* ── 克制瓷釉磨砂与光影层级（高对比度、无壁纸脏斑、与任意壁纸解耦）────── */
+  --glass-fill: rgb(252 254 252 / 93%);
+  --glass-fill-elevated: rgb(255 255 255 / 97%);
+  --glass-rail: rgb(247 250 248 / 93%);
+  --glass-topbar: rgb(249 252 250 / 92%);
+  --glass-inset: rgb(241 246 243 / 86%);
+  --glass-field: rgb(255 255 255 / 96%);
+  --glass-edge: rgb(20 48 36 / 9%);
   --glass-edge-hover: rgb(26 94 69 / 24%);
-  --glass-filter: blur(20px) saturate(130%);
+  --glass-filter: blur(18px) saturate(118%);
 
   --panel-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 78%),
+    inset 0 1px 0 rgb(255 255 255 / 90%),
     0 1px 2px rgb(12 34 25 / 4%),
-    0 10px 28px -14px rgb(12 34 25 / 14%);
+    0 6px 20px -12px rgb(12 34 25 / 12%);
   --glass-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 86%),
-    0 1px 3px rgb(12 34 25 / 5%),
-    0 14px 36px -16px rgb(12 34 25 / 18%);
-  --glass-shadow-hover:
     inset 0 1px 0 rgb(255 255 255 / 92%),
-    0 4px 12px rgb(12 34 25 / 7%),
-    0 20px 44px -18px rgb(14 42 30 / 24%);
+    0 1px 2px rgb(12 34 25 / 4%),
+    0 8px 24px -14px rgb(12 34 25 / 14%);
+  --glass-shadow-hover:
+    inset 0 1px 0 rgb(255 255 255 / 96%),
+    0 2px 8px rgb(12 34 25 / 6%),
+    0 14px 32px -16px rgb(14 42 30 / 18%);
 
-  /* ── 统一圆角 ──────────────────────────────────────────────────────────── */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 22px;
+  /* ── 统一圆角（去过度圆润模板感，保持克制现代比例）─────────────────────── */
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
 
   /* ── Motion Design 动效参数规范 ────────────────────────────────────────── */

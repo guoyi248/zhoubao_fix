@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowRight, Document } from "@element-plus/icons-vue";
+import { ArrowRight, FileText } from "lucide-vue-next";
 import ReportDetail from "@/components/report/ReportDetail.vue";
 import api from "@/utils/api";
 import { dateText, reportStatus, type ReportRow } from "@/utils/week";
@@ -54,7 +54,7 @@ onMounted(load);
       <h1 class="page-title">历史周报</h1>
       <div class="action-row header-actions">
         <el-button size="small" @click="router.push('/reports/current?week=previous')">补交上周周报</el-button>
-        <router-link class="link-button" to="/analysis">查看 AI 解析 <el-icon><ArrowRight /></el-icon></router-link>
+        <router-link class="link-button" to="/analysis">查看 AI 解析 <ArrowRight :size="14" :stroke-width="1.9" /></router-link>
       </div>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
@@ -62,13 +62,13 @@ onMounted(load);
     </el-alert>
     <section v-else class="panel history-list" aria-label="我的历史周报">
       <button v-for="row in reports" :key="row.id" class="history-item" @click="row.current_revision_id ? selected=row.id : router.push({path:'/reports/current',query:{report:row.id}})">
-        <span class="soft-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+        <span class="soft-icon" aria-hidden="true"><FileText :size="17" :stroke-width="1.75" /></span>
         <span class="report-name">
           <strong>{{ row.published_filename || weekName(row) }}</strong>
           <small><template v-if="row.published_filename">{{ weekName(row) }} · </template>{{ dateText(row.submitted_at || row.updated_at, true) }} {{ row.submitted_at ? '提交' : '更新' }}</small>
         </span>
         <span class="pill" :class="{ good: row.status==='submitted' || row.status==='archived', waiting: row.status==='resubmitted' }">{{ reportStatus[row.status] }}</span>
-        <el-icon class="open-icon" aria-hidden="true"><ArrowRight /></el-icon>
+        <ArrowRight :size="15" :stroke-width="1.8" class="open-icon" aria-hidden="true" />
       </button>
       <p v-if="!loading && !reports.length" class="empty-copy">暂无历史周报。<router-link to="/reports/current">提交本周周报</router-link></p>
     </section>

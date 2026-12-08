@@ -168,8 +168,8 @@ class TestAnalysisAPI:
         data = resp.json()
         assert "items" in data or "detail" in data
 
-    def test_cannot_view_others_analysis(self, submitted_revision, member, department):
-        """成员不能查看他人分析。"""
+    def test_can_read_but_not_regenerate_others_analysis(self, submitted_revision, member, department):
+        """普通成员可只读查看他人已提交周报的 AI 分析，但不能触发重新生成。"""
         other = User.objects.create_user(
             username="lisi",
             password="Test1234!",
@@ -186,7 +186,9 @@ class TestAnalysisAPI:
         )
 
         resp = client.get(f"/api/v1/reports/{submitted_revision.id}/analysis")
-        assert resp.status_code == 403
+        assert resp.status_code == 200
+        regen = client.post(f"/api/v1/reports/{submitted_revision.id}/analysis/regenerate")
+        assert regen.status_code == 403
 
     def test_confirm_analysis_item(self, submitted_revision, member, settings):
         """成员确认 AI 分析条目。"""

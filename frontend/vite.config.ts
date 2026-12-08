@@ -14,8 +14,10 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/element-plus') || id.includes('node_modules/@element-plus')) return 'vendor-element';
-          if (id.includes('node_modules/gsap') || id.includes('node_modules/lucide-vue-next')) return 'vendor-motion-icons';
+          if (id.includes('node_modules/beautiful-mermaid')) return 'vendor-mermaid';
+          if (id.includes('node_modules/element-plus')) return 'vendor-element';
+          if (id.includes('node_modules/gsap')) return 'vendor-gsap';
+          if (id.includes('node_modules/lucide-vue-next')) return 'vendor-icons';
           if (id.includes('node_modules/vue') || id.includes('node_modules/pinia')) return 'vendor-vue';
         },
       },

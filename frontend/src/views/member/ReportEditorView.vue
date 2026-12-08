@@ -2,12 +2,20 @@
 import { ref, watch, onUnmounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { Document, Upload } from "@element-plus/icons-vue";
+import { FileText, UploadCloud } from "lucide-vue-next";
 import ProgressSummary from "@/components/report/ProgressSummary.vue";
 import PresentationDocument from "@/components/report/PresentationDocument.vue";
+import UploadProgressCard from "@/components/report/UploadProgressCard.vue";
 import { weekRange } from "@/utils/week";
 import api from "@/utils/api";
-import { reportFileAccept, sendReportFile, type ReportAttachment as AttInfo } from "@/utils/reportUpload";
+import {
+  describeUploadError,
+  reportFileAccept,
+  sendReportFile,
+  validateReportFile,
+  type ReportAttachment as AttInfo,
+  type UploadProgress,
+} from "@/utils/reportUpload";
 
 const router = useRouter();
 const route = useRoute();
@@ -20,6 +28,8 @@ const submitting = ref(false);
 const replacementInput = ref<HTMLInputElement>();
 const replacementId = ref("");
 const error = ref("");
+const uploadError = ref("");
+const uploadProgress = ref<UploadProgress | null>(null);
 const selectedId = ref("");
 const previewAttId = ref("");
 const previewHidden = ref(false);
@@ -94,6 +104,8 @@ async function loadReport() {
   selectedId.value = "";
   previewAttId.value = "";
   previewHidden.value = false;
+  uploadError.value = "";
+  uploadProgress.value = null;
   loading.value = true;
   error.value = "";
   try {
@@ -110,22 +122,36 @@ async function loadReport() {
 watch(() => route.fullPath, loadReport, { immediate: true });
 onUnmounted(() => { active = false; stopPolling(); });
 
-async function changeFiles(action: () => Promise<void>) {
+async function changeFiles(action: () => Promise<void>, isUpload = false) {
   if (busy.value || !report.value) return;
   busy.value = true;
+  if (isUpload) uploadError.value = "";
   stopPolling();
   try {
     await action();
   } catch (e: any) {
-    if (e !== "cancel" && e !== "close") ElMessage.error(e.message || "操作失败");
+    if (e !== "cancel" && e !== "close") {
+      const reason = isUpload
+        ? describeUploadError(e, report.value?.attachment_limits?.file_bytes)
+        : (e.message || "操作失败");
+      if (isUpload) uploadError.value = reason;
+      ElMessage.error(reason);
+    }
   } finally {
+    uploadProgress.value = null;
     if (active) await loadAttachments();
     busy.value = false;
   }
 }
 
 async function sendFile(url: string, file: File) {
-  const data = await sendReportFile(url, file);
+  const preCheck = validateReportFile(file, report.value?.attachment_limits?.file_bytes);
+  if (preCheck) {
+    throw new Error(preCheck);
+  }
+  const data = await sendReportFile(url, file, (progress) => {
+    uploadProgress.value = progress;
+  });
   if (data.preview_status?.available) selectedId.value = data.id;
   return data;
 }
@@ -136,8 +162,17 @@ function handleUpload(file: { raw?: File }) {
   return changeFiles(async () => {
     const data = await sendFile(`/me/reports/${report.value.id}/attachments`, raw);
     requestedFile = data.id;
-    ElMessage.success(`${data.uploaded_filename || data.original_filename} 上传成功`);
-  });
+    const displayName = data.uploaded_filename || data.original_filename;
+    if (data.status === "failed") {
+      uploadError.value = `${displayName} 原件已保存，但在线预览生成失败，请点击「重试预览」或导出为 PDF 后重新上传。`;
+      ElMessage.warning("原件已上传，但在线预览生成失败");
+    } else if (data.status === "rejected") {
+      uploadError.value = `${displayName} 未通过安全扫描，请移除后更换安全文件。`;
+      ElMessage.error("文件未通过安全扫描");
+    } else {
+      ElMessage.success(`${displayName} 上传成功`);
+    }
+  }, true);
 }
 
 function removeAttachment(att: AttInfo) {
@@ -154,11 +189,13 @@ function retryPreview(att: AttInfo) {
 
 function replaceAttachment(att: AttInfo, file: File) {
   return changeFiles(async () => {
+    const preCheck = validateReportFile(file, report.value?.attachment_limits?.file_bytes);
+    if (preCheck) throw new Error(preCheck);
     await ElMessageBox.confirm(`用“${file.name}”替换这个附件？`, "确认替换", { type: "warning" });
     const replacement = await sendFile(`/attachments/${att.id}/replace`, file);
     requestedFile = replacement.id;
     ElMessage.success("附件已替换");
-  });
+  }, true);
 }
 
 function chooseReplacement(att: AttInfo) {
@@ -227,22 +264,32 @@ const sc: Record<string,string> = { quarantined:"info",scanning:"warning",reject
 
       <section v-if="isEditable || attachments.length" class="panel files-panel">
         <header class="panel-head">
-          <h2>周报附件<span v-if="attachments.length" class="file-count">{{ attachments.length }}</span></h2>
-          <details v-if="isEditable && report.attachment_limits" class="limits">
-            <summary>上传要求</summary>
-            <p>支持 Word、Excel、PPT、PDF、TXT 和 Markdown。单个文件最多 {{ limitSize(report.attachment_limits.file_bytes) }}，每周最多 {{ report.attachment_limits.count }} 个附件，共 {{ limitSize(report.attachment_limits.total_bytes) }}。</p>
-          </details>
+          <div>
+            <h2>周报附件<span v-if="attachments.length" class="file-count">{{ attachments.length }}</span></h2>
+            <p v-if="isEditable && report.attachment_limits" class="limits-inline">
+              支持 Word、Excel、PPT、PDF、TXT、Markdown · 单文件 ≤ {{ limitSize(report.attachment_limits.file_bytes) }} · 最多 {{ report.attachment_limits.count }} 个（合计 ≤ {{ limitSize(report.attachment_limits.total_bytes) }}）
+            </p>
+          </div>
         </header>
         <el-upload v-if="isEditable && !atLimit" drag :auto-upload="false" :show-file-list="false" :on-change="handleUpload" :disabled="busy" :accept="reportFileAccept">
-          <span class="upload-glyph"><el-icon><Upload /></el-icon></span>
-          <span class="upload-copy"><strong>{{ attachments.length ? '添加附件' : '选择周报文件' }}</strong><span>或拖放文件到这里</span></span>
+          <span class="upload-glyph"><UploadCloud :size="20" :stroke-width="1.8" /></span>
+          <span class="upload-copy"><strong>{{ uploadProgress ? '正在上传文件…' : attachments.length ? '添加附件' : '选择周报文件' }}</strong><span>或拖放文件到这里</span></span>
         </el-upload>
         <p v-else-if="isEditable && atLimit" class="muted">附件数量已达上限，可替换已有文件。</p>
+        <UploadProgressCard v-if="uploadProgress" :progress="uploadProgress" class="editor-progress" />
+        <el-alert
+          v-if="uploadError"
+          type="error"
+          show-icon
+          class="upload-fail-alert"
+          :title="'上传失败：' + uploadError"
+          @close="uploadError = ''"
+        />
         <input ref="replacementInput" type="file" hidden :accept="reportFileAccept" @change="onReplacement" />
         <div v-auto-animate class="file-list">
           <article v-for="att in attachments" :key="att.id" class="att-row">
             <div class="att-info">
-              <span class="soft-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+              <span class="soft-icon" aria-hidden="true"><FileText :size="17" :stroke-width="1.75" /></span>
               <div class="file-meta">
                 <strong>{{ att.uploaded_filename || att.original_filename }}</strong>
                 <small>{{ formatSize(att.file_size_bytes) }}</small>
@@ -283,10 +330,8 @@ const sc: Record<string,string> = { quarantined:"info",scanning:"warning",reject
 .editor { display:grid; gap:20px; min-width:0; min-height:160px; align-content:start; }
 .editor-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
 .files-panel .panel-head, .preview-header { margin-bottom:12px; }
-.file-count { margin-left:7px; font-size:13px; color:var(--muted); font-weight:500; }
-.limits { position:relative; font-size:12px; color:var(--muted); }
-.limits summary { cursor:pointer; padding:5px 0; }
-.limits p { position:absolute; right:0; z-index:2; width:min(250px,66vw); padding:12px 14px; background:var(--paper); border:1px solid var(--line); border-radius:7px; line-height:1.7; box-shadow:0 4px 14px #234d3020; }
+.file-count { margin-left: 7px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.limits-inline { margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .editor :deep(.el-upload) { width: 100%; }
 .editor :deep(.el-upload-dragger) {
   display: flex;
@@ -308,6 +353,8 @@ const sc: Record<string,string> = { quarantined:"info",scanning:"warning",reject
 .upload-copy { display: grid; gap: 4px; text-align: left; }
 .upload-copy strong { color: var(--ink); font-size: 15px; font-weight: 600; }
 .upload-copy > span, .file-meta small { color: var(--muted); font-size: 12.5px; }
+.editor-progress { margin-top: 12px; }
+.upload-fail-alert { margin-top: 12px; border-radius: 10px; }
 .att-row { border-top: 1px solid var(--line); padding: 15px 6px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-out); }
 .att-row:hover { background: rgb(255 255 255 / 54%); }
 .att-row:first-child { margin-top: 12px; }

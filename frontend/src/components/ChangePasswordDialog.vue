@@ -88,7 +88,7 @@ async function submit() {
     :close-on-press-escape="!saving"
     append-to-body
   >
-    <p class="pwd-lead">修改成功后，当前设备保持登录，其他设备将自动退出。</p>
+    <p class="pwd-lead">修改后其他设备将自动退出。</p>
     <el-form label-position="top" @submit.prevent="submit">
       <el-form-item label="当前密码">
         <el-input

@@ -4,14 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="theme-color" content="#eef4f0" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>周报空间</title>
-    <!-- 字体预连接与 WOFF2 子集化按需加载：霞鹜文楷 / 思源宋体 / 思源黑体 / Inter -->
+    <!-- 字体预连接与异步加载：不阻塞首屏渲染（霞鹜文楷 / 思源宋体 / 思源黑体 / Inter） -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
     />
     <link
       rel="stylesheet"

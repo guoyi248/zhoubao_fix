@@ -102,8 +102,8 @@ def process_wallpaper_upload(uploaded_file) -> tuple[str, str]:
             webp_bytes = buf.getvalue()
     except ValueError:
         raise
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError("无法识别图片文件，请上传有效的 PNG、JPG 或 WebP 图片。") from exc
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:
+        raise ValueError("无法识别图片文件或图片分辨率过大，请上传有效的 PNG、JPG 或 WebP 图片。") from exc
 
     digest = sha256(webp_bytes).hexdigest()[:16]
     key = f"branding/wallpaper-{digest}.webp"

@@ -23,19 +23,17 @@ if not exist "frontend\node_modules\vite\bin\vite.js" (
     popd
 )
 
-set "WEEKLY_WEB_PORT=5173"
-set "WEEKLY_API_PORT=8000"
-call :port_available 5173
-if errorlevel 1 set "WEEKLY_WEB_PORT=5174"
-call :port_available 8000
-if errorlevel 1 set "WEEKLY_API_PORT=8001"
-call :port_available %WEEKLY_WEB_PORT%
-if errorlevel 1 (
+set "WEEKLY_WEB_PORT=0"
+set "WEEKLY_API_PORT=0"
+for /f "tokens=1,2" %%A in ('python -c "import socket; exec('def free(p):\n try:\n  with socket.socket() as s: s.bind((\"127.0.0.1\",p)); return True\n except OSError: return False\nw=next((p for p in (5173,5174) if free(p)),0)\na=next((p for p in (8000,8001) if free(p)),0)\nprint(w,a)')"') do (
+    set "WEEKLY_WEB_PORT=%%A"
+    set "WEEKLY_API_PORT=%%B"
+)
+if "%WEEKLY_WEB_PORT%"=="0" (
     echo Both preview ports 5173 and 5174 are in use.
     exit /b 1
 )
-call :port_available %WEEKLY_API_PORT%
-if errorlevel 1 (
+if "%WEEKLY_API_PORT%"=="0" (
     echo Both API ports 8000 and 8001 are in use.
     exit /b 1
 )
@@ -52,7 +50,3 @@ taskkill /FI "WINDOWTITLE eq Weekly-Report-Jobs-%WEEKLY_WEB_PORT%*" /T /F >nul 2
 taskkill /FI "WINDOWTITLE eq Weekly-Report-Frontend-%WEEKLY_WEB_PORT%*" /T /F >nul 2>&1
 
 exit /b 0
-
-:port_available
-python -c "import socket, sys; sock = socket.socket(); sock.bind(('127.0.0.1', int(sys.argv[1]))); sock.close()" %1 >nul 2>&1
-exit /b %errorlevel%

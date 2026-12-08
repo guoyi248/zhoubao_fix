@@ -72,6 +72,7 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     "knowledge",
+    "achievements",
     "accounts",
     "organizations",
     "reporting",
@@ -180,7 +181,6 @@ CSRF_TRUSTED_ORIGINS: list[str] = []
 
 # ── 安全 ──────────────────────────────────────────────────
 
-SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "SAMEORIGIN"
 SECURE_REFERRER_POLICY = "same-origin"
@@ -218,7 +218,7 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
     ],
     "DEFAULT_PAGINATION_CLASS": "common.pagination.CursorPagination",
-    "DEFAULT_PAGINATION_CLASS_RESULTS": 50,
+    "PAGE_SIZE": 50,
     "EXCEPTION_HANDLER": "common.exceptions.api_exception_handler",
     "DATETIME_FORMAT": "iso-8601",
     "UNAUTHENTICATED_USER": None,

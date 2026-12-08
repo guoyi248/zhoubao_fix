@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   FilePenLine,
   FolderArchive,
+  FolderGit2,
   Lock,
   BookOpen,
   Sparkles,
@@ -59,12 +60,13 @@ const personal = [
   { path: "/private-plans", label: "个人计划", icon: Lock },
 ];
 const reports = [
+  { path: "/team-reports", label: "团队周报", icon: BarChart3 },
   { path: "/knowledge", label: "组内知识库", icon: BookOpen },
+  { path: "/achievements", label: "团队成果", icon: FolderGit2 },
   { path: "/analysis", label: "AI 周报解析", icon: Sparkles },
   { path: "/reminders", label: "邮箱提醒", icon: Mail },
 ];
 const team = [
-  { path: "/admin/reports", label: "团队周报", icon: BarChart3 },
   { path: "/admin/progress", label: "成员进度表", icon: Table2 },
   { path: "/admin/presentation", label: "组会展示", icon: Presentation },
   { path: "/admin/members", label: "用户管理", icon: Users },
@@ -176,7 +178,12 @@ async function logout() {
               :key="link.path"
               :to="link.path"
               class="nav-link"
-              :class="{ selected: route.path === link.path }"
+              :class="{
+                selected:
+                  route.path === link.path
+                  || (link.path === '/team-reports' && route.path === '/admin/reports')
+                  || (link.path === '/achievements' && route.path.startsWith('/achievements/')),
+              }"
               :aria-label="link.label"
               :title="compact && isDesktop ? link.label : undefined"
               @click="navClick($event, link.path)"

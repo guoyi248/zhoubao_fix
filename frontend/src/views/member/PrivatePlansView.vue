@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { Lock, Plus } from "@element-plus/icons-vue";
+import { Lock, Plus } from "lucide-vue-next";
 import api from "@/utils/api";
 
 interface Plan {
@@ -91,8 +91,8 @@ onMounted(loadPlans);
 <template>
   <div class="plans" v-loading="loading" :aria-busy="loading">
     <header class="page-heading">
-      <div><h1 class="page-title">个人计划</h1><p class="privacy"><el-icon aria-hidden="true"><Lock /></el-icon>仅自己可见</p></div>
-      <el-button v-if="!showCreate" type="primary" @click="startPlan"><el-icon><Plus /></el-icon>新建计划</el-button>
+      <div><h1 class="page-title">个人计划</h1><p class="privacy"><Lock :size="13" :stroke-width="1.8" aria-hidden="true" />仅自己可见</p></div>
+      <el-button v-if="!showCreate" type="primary" @click="startPlan"><Plus :size="15" :stroke-width="2" style="margin-right:4px" />新建计划</el-button>
     </header>
     <form v-if="showCreate" class="panel plan-form" @submit.prevent="createPlan">
       <label for="plan-title">计划标题</label>

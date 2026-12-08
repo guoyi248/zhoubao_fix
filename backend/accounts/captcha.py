@@ -295,8 +295,11 @@ def verify_and_consume_captcha(captcha_id, code: str) -> None:
         raise CaptchaValidationError("CAPTCHA_EXPIRED", "拼图验证已失效，请刷新后重试")
 
     try:
-        submitted_x = int(round(float(raw)))
-    except ValueError:
+        parsed = float(raw)
+        if not (parsed == parsed and abs(parsed) != float("inf")):
+            raise ValueError("non-finite")
+        submitted_x = int(round(parsed))
+    except (ValueError, OverflowError):
         raise CaptchaValidationError("INVALID_CAPTCHA", "拼图位置未对齐，请重试")
 
     if abs(submitted_x - target_x) > SLIDER_TOLERANCE:

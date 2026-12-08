@@ -48,7 +48,7 @@ async function handleReset() {
 <template>
   <AuthFrame>
     <h1 id="auth-title">重置密码</h1>
-    <p class="auth-lead">设置一个新的登录密码，完成后其他设备的登录状态将自动失效</p>
+    <p class="auth-lead">重置后其他设备将自动退出</p>
     <el-form label-position="top" @submit.prevent="handleReset">
       <el-alert
         v-if="!token"

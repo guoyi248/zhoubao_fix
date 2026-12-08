@@ -78,7 +78,7 @@ onMounted(load);
 .limits-form{max-width:860px;padding:clamp(18px,3vw,32px)}p,small{color:var(--muted);font-size:13px;margin:0;line-height:1.6}
 fieldset{padding:0 0 20px;margin:18px 0 16px;border:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;min-width:0}
 label{display:grid;gap:6px;font-size:14px}small{margin:0}.number-field{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-input{width:100%;min-width:0;padding:9px;border:1px solid #a7b9ad;color:var(--ink);border-radius:6px;min-height:38px;background:rgb(255 255 255 / 68%)}
+input{width:100%;min-width:0;padding:9px 12px;border:1px solid var(--line-strong);color:var(--ink);border-radius:10px;min-height:39px;background:var(--glass-field)}
 input:focus-visible,button:focus-visible{outline:2px solid #41815f;outline-offset:2px}footer,footer div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}footer{justify-content:space-between;font-size:13px}
 .save{background:#276447;border:0;color:white;border-radius:7px;padding:9px 17px;font-weight:650}.save:disabled{background:#dae4dc;color:#627169}.problem{color:#9e3529;margin:10px 0}
 @media(max-width:620px){fieldset{grid-template-columns:1fr}}

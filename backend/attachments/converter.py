@@ -1,5 +1,6 @@
 """从上传原件生成用于阅读和投影的 PDF。"""
 
+from functools import lru_cache
 import hashlib
 import io
 import logging
@@ -7,21 +8,18 @@ import os
 import zipfile
 from pathlib import Path
 
-import fpdf
-import fitz
 import requests
 from django.conf import settings
-from fpdf import FPDF
 from .mime_utils import is_office_file
 from .office_renderer import convert_with_libreoffice
-from .word_equations import prepare_word_equations
 from .word_preview_versions import EQUATION_VERSION
 
 logger = logging.getLogger(__name__)
 
 
+@lru_cache(maxsize=1)
 def _find_chinese_font() -> str | None:
-    """查找可用的中文字体"""
+    """按需查找可用的中文字体（结果缓存，避免启动期磁盘探测）。"""
     candidates = [
         "C:/Windows/Fonts/simsun.ttc",  # Windows: 宋体
         "C:/Windows/Fonts/msyh.ttc",     # Windows: 微软雅黑
@@ -35,11 +33,10 @@ def _find_chinese_font() -> str | None:
     return None
 
 
-CHINESE_FONT = _find_chinese_font()
-
-
 def convert_txt_to_pdf(content: str) -> bytes:
     """将纯文本内容转为 PDF。"""
+    from fpdf import FPDF
+
     pdf = FPDF()
     pdf.add_page()
     _setup_font(pdf)
@@ -73,11 +70,12 @@ def valid_word_source(data, extension):
         return False
 
 
-def _setup_font(pdf: FPDF):
+def _setup_font(pdf):
     """设置中文字体"""
-    if CHINESE_FONT:
+    chinese_font = _find_chinese_font()
+    if chinese_font:
         try:
-            pdf.add_font("zh", "", CHINESE_FONT)
+            pdf.add_font("zh", "", chinese_font)
             pdf.set_font("zh", size=12)
             return
         except Exception:
@@ -111,6 +109,7 @@ def _local_pdf(file_bytes: bytes, mime_type: str, filename: str) -> bytes | None
         return convert_txt_to_pdf(content)
 
     if "spreadsheetml" in mime_type or "ms-excel" in mime_type or filename.endswith((".xlsx", ".xls")):
+        wb = None
         try:
             import openpyxl
             wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True)
@@ -120,10 +119,12 @@ def _local_pdf(file_bytes: bytes, mime_type: str, filename: str) -> bytes | None
                 for row in ws.iter_rows(values_only=True):
                     lines.append(" | ".join(str(c) if c is not None else "" for c in row))
                 lines.append("")
-            wb.close()
             return convert_txt_to_pdf("\n".join(lines))
         except Exception:
             return None
+        finally:
+            if wb is not None:
+                wb.close()
     if "presentation" in mime_type or filename.endswith((".pptx", ".ppt")):
         try:
             from pptx import Presentation
@@ -160,6 +161,8 @@ def convert_and_store(attachment, *, require_office_layout=False):
     try:
         formulas_prepared = False
         if word and extension in {".docx", ".docm"}:
+            from .word_equations import prepare_word_equations
+
             prepared = prepare_word_equations(file_bytes)
             if prepared is not None:
                 file_bytes = prepared
@@ -171,10 +174,14 @@ def convert_and_store(attachment, *, require_office_layout=False):
                 converter, version = "LibreOffice", ""
                 pdf_bytes = convert_with_libreoffice(file_bytes, extension)
         if not pdf_bytes and not (word or require_office_layout):
+            import fpdf
+
             converter, version = "fpdf2", fpdf.__version__
             pdf_bytes = _local_pdf(file_bytes, mime, name.lower())
         if not pdf_bytes:
             return None
+        import fitz
+
         with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
             if not pdf.is_pdf or pdf.needs_pass or not len(pdf):
                 return None

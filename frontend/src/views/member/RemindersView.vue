@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { Setting } from "@element-plus/icons-vue";
+import { Settings } from "lucide-vue-next";
 import { useUserStore } from "@/stores/user";
 import api from "@/utils/api";
 import { serviceLabel, type ServiceState } from "@/utils/weeklyServices";
@@ -65,7 +65,7 @@ onMounted(load);
     <header class="page-heading">
       <h1 class="page-title">邮箱提醒</h1>
       <router-link v-if="store.isAdmin" class="link-button" :to="{path:'/admin/settings',query:{section:'mail'}}">
-        <el-icon><Setting /></el-icon> 发件配置
+        <Settings :size="14" :stroke-width="1.85" /> 发件配置
       </router-link>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
@@ -87,7 +87,7 @@ onMounted(load);
             <span class="service-state" :class="{active}">{{ serviceLabel(service) }}</span>
           </header>
           <p class="schedule-time">每{{ weekDays[service.weekday-1] }} {{ service.time }}<small>{{ zone }}</small></p>
-          <p class="muted">到点自动提醒未交周报的成员</p>
+          <p class="muted">自动提醒未交成员</p>
         </section>
       </div>
       <section v-if="service.team" class="panel team">

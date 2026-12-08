@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { Plus, Search, MoreFilled } from "@element-plus/icons-vue";
+import { MoreHorizontal, Plus, Search } from "lucide-vue-next";
 import api from "@/utils/api";
 import { useUserStore } from "@/stores/user";
 
@@ -139,14 +139,14 @@ onMounted(() => load());
       <div v-else v-loading="loading" :aria-busy="loading">
         <div class="user-grid columns" aria-hidden="true"><span>成员</span><span>权限与状态</span><span>最近登录</span><span>操作</span></div>
         <article v-for="member in users" :key="member.id" class="user-grid user-row">
-          <div class="identity"><span class="user-avatar" aria-hidden="true">{{ member.display_name.slice(-1) }}</span><div><strong>{{ member.display_name }}</strong>
+          <div class="identity"><span class="user-avatar" aria-hidden="true">{{ member.display_name.slice(0, 1) }}</span><div><strong>{{ member.display_name }}</strong>
             <small>{{ member.username }}</small><small v-if="member.email">{{ member.email }}</small></div></div>
           <div><span class="role-chip" :class="{admin:member.role==='admin'}">{{ member.role==='admin'?'管理员':'普通用户' }}</span>
             <small>{{ statusLabels[member.account_status] || member.account_status }}</small></div>
           <div class="last-login"><span>{{ formatTime(member.last_login_at) }}</span>
             <small v-if="loginSource(member)">{{ loginSource(member) }}</small></div>
           <div class="row-actions"><el-button text @click="openForm(member)">编辑</el-button>
-            <el-dropdown trigger="click" @command="action($event, member)"><el-button text :icon="MoreFilled" :aria-label="'更多操作 · '+member.display_name" />
+            <el-dropdown trigger="click" @command="action($event, member)"><el-button text :icon="MoreHorizontal" :aria-label="'更多操作 · '+member.display_name" />
               <template #dropdown><el-dropdown-menu>
                 <el-dropdown-item command="history">操作记录</el-dropdown-item><el-dropdown-item command="reset">重置密码</el-dropdown-item>
                 <el-dropdown-item v-if="member.id !== store.user?.id && member.account_status==='active'" command="disable">停用账号</el-dropdown-item>
@@ -166,7 +166,7 @@ onMounted(() => load());
         <label>提醒收件邮箱<input v-model.trim="form.email" type="email" placeholder="可选" maxlength="254" /></label>
         <label>角色<select v-model="form.role" aria-label="角色" :disabled="target?.id === store.user?.id"><option value="member">普通用户</option><option value="admin">管理员</option></select></label>
         <p v-if="target?.id === store.user?.id" class="hint">更改自己的角色需由另一位管理员操作。</p>
-        <p v-else-if="form.role==='admin'" class="hint">管理员可展示组会、维护知识库和管理系统。</p>
+        <p v-else-if="form.role==='admin'" class="hint">可管理成员、成果与系统配置。</p>
         <p v-if="formError" class="error" role="alert">{{ formError }}</p>
       </form>
       <template #footer><el-button :disabled="saving" @click="showForm=false">取消</el-button><el-button type="primary" native-type="submit" form="user-editor" :loading="saving">{{ target?'保存':'创建账号' }}</el-button></template>

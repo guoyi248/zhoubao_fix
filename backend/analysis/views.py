@@ -2,7 +2,10 @@
 AI analysis views: get, regenerate, confirm/reject items, team summary.
 """
 
-from django.db.models import F, OuterRef, Subquery
+import uuid
+
+from django.db import transaction
+from django.db.models import Count, F, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 
 from rest_framework import status
@@ -10,9 +13,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from reporting.models import WeeklyReportRevision, WeeklyReport, ReportStatus
-from common.exceptions import PermissionDeniedError, ObjectNotFound
+from common.exceptions import PermissionDeniedError
 
-from .models import AnalysisRun, AnalysisItem, AnalysisItemSource, AnalysisHumanRevision
+from .models import AnalysisRun, AnalysisItem, AnalysisHumanRevision
 from .serializers import (
     AnalysisRunSerializer,
     AnalysisItemSerializer,
@@ -23,7 +26,7 @@ from system_config.integrations import get_config, model_issues, setup_info
 
 
 def _can_access_revision(user, revision: WeeklyReportRevision) -> bool:
-    """检查用户是否有权访问此修订的分析。"""
+    """检查用户是否有权管理/修改此修订的分析（作者本人或管理员）。"""
     if revision.submitted_by == user:
         return True
     if user.is_admin and revision.report.status in {
@@ -31,6 +34,25 @@ def _can_access_revision(user, revision: WeeklyReportRevision) -> bool:
         ReportStatus.RESUBMITTED,
         ReportStatus.ARCHIVED,
     }:
+        return True
+    return False
+
+
+def _can_read_revision(user, revision: WeeklyReportRevision) -> bool:
+    """检查用户是否有权只读查看此修订的分析（含组内已提交周报共享）。"""
+    if _can_access_revision(user, revision):
+        return True
+    from accounts.models import AccountStatus
+    if (
+        user.is_authenticated
+        and user.is_active
+        and user.account_status == AccountStatus.ACTIVE
+        and revision.report.status in {
+            ReportStatus.SUBMITTED,
+            ReportStatus.RESUBMITTED,
+            ReportStatus.ARCHIVED,
+        }
+    ):
         return True
     return False
 
@@ -57,12 +79,15 @@ def get_analysis(request, revision_id):
     """
     revision = get_object_or_404(WeeklyReportRevision, id=revision_id)
 
-    if not _can_access_revision(request.user, revision):
+    if not _can_read_revision(request.user, revision):
         raise PermissionDeniedError()
 
-    analysis_run = AnalysisRun.objects.filter(
-        revision=revision
-    ).order_by("-created_at").first()
+    analysis_run = (
+        AnalysisRun.objects.filter(revision=revision)
+        .prefetch_related("items__sources")
+        .order_by("-created_at")
+        .first()
+    )
 
     config = get_config("model")
     available = config["enabled"] and not model_issues(config)
@@ -138,18 +163,19 @@ def update_analysis_item(request, item_id):
 
     for field in ["title", "detail", "project"]:
         if field in data:
-            setattr(item, field, data[field])
+            val = data[field]
+            setattr(item, field, "" if val is None else val)
 
     item.human_status = "modified"
     item.human_revision_comment = data.get("comment", "")
-    item.save()
-
-    AnalysisHumanRevision.objects.create(
-        item=item,
-        revised_by=request.user,
-        previous_data=previous,
-        new_data={"title": item.title, "detail": item.detail, "project": item.project},
-    )
+    with transaction.atomic():
+        item.save()
+        AnalysisHumanRevision.objects.create(
+            item=item,
+            revised_by=request.user,
+            previous_data=previous,
+            new_data={"title": item.title, "detail": item.detail, "project": item.project},
+        )
 
     return Response(AnalysisItemSerializer(item).data)
 
@@ -228,12 +254,17 @@ def team_summary(request):
         raise PermissionDeniedError()
 
     period_id = request.GET.get("period")
+    if period_id:
+        try:
+            uuid.UUID(str(period_id))
+        except ValueError:
+            return Response({"code": "INVALID_PERIOD", "message": "无效的周期参数"}, status=400)
     item_type = request.GET.get("type")
 
     items = _current_items(period_id).select_related(
         "analysis_run__revision__report__owner",
         "analysis_run__revision__report__owner__department",
-    )
+    ).annotate(source_count=Count("sources"))
 
     if item_type:
         items = items.filter(item_type=item_type)
@@ -254,7 +285,7 @@ def team_summary(request):
             "department": revision.report.owner.department.name if revision.report.owner.department else "",
             "reporting_period_id": str(revision.report.reporting_period_id),
             "revision_id": str(revision.id),
-            "source_count": item.sources.count(),
+            "source_count": item.source_count,
         })
 
     return Response({

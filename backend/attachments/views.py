@@ -187,22 +187,17 @@ def get_preview_content(request, attachment_id):
     return response
 
 
-_PDF_CACHE_LOCK = None
-_PDF_BYTES_CACHE = None
+from collections import OrderedDict
+from threading import Lock
+
+_PDF_CACHE_LOCK = Lock()
+_PDF_BYTES_CACHE: OrderedDict[tuple[tuple[str, str], str], bytes] = OrderedDict()
 _PDF_CACHE_MAX_ITEMS = 8
 _PDF_CACHE_MAX_BYTES = 40 * 1024 * 1024
 
 
 def _load_pdf_bytes_cached(source: tuple[str, str], pdf_digest: str) -> bytes:
     """进程内 LRU 缓存源 PDF 字节，避免单份多页 PDF 渲染时反复从 MinIO 下载。"""
-    from collections import OrderedDict
-    from threading import Lock
-
-    global _PDF_CACHE_LOCK, _PDF_BYTES_CACHE
-    if _PDF_CACHE_LOCK is None:
-        _PDF_CACHE_LOCK = Lock()
-        _PDF_BYTES_CACHE = OrderedDict()
-
     cache_key = (source, pdf_digest)
     with _PDF_CACHE_LOCK:
         cached = _PDF_BYTES_CACHE.get(cache_key)
@@ -419,8 +414,8 @@ def retry_processing(request, attachment_id):
 
     attachment.retry_count += 1
     attachment.save(update_fields=["retry_count"])
-    with closing(storage.generate_download_stream(settings.S3_BUCKET_ORIGINALS, attachment.original_object_key)) as stream:
-        if settings.CLAMAV_SCAN_UPLOADS or attachment.status == AttachmentStatus.QUARANTINED:
+    if settings.CLAMAV_SCAN_UPLOADS or attachment.status == AttachmentStatus.QUARANTINED:
+        with closing(storage.generate_download_stream(settings.S3_BUCKET_ORIGINALS, attachment.original_object_key)) as stream:
             try:
                 scan_stream(stream)
             except (MalwareDetectedError, ScanUnavailableError) as exc:
@@ -485,10 +480,18 @@ def replace_attachment(request, attachment_id):
 # ═══════════════════════════════════════════════════════════════
 
 def _readable_attachments(user):
+    from accounts.models import AccountStatus
     allowed = Q(uploaded_by=user) | Q(private_plan__owner=user)
-    if user.is_admin:
-        published = Q(submitted_revisions__report__in=WeeklyReport.objects.visible_to(user))
-        primary = Q(confirmed_for_revisions__report__in=WeeklyReport.objects.visible_to(user))
+    if user.is_authenticated and user.is_active and (user.is_admin or user.account_status == AccountStatus.ACTIVE):
+        published_reports = WeeklyReport.objects.filter(
+            status__in={
+                ReportStatus.SUBMITTED,
+                ReportStatus.RESUBMITTED,
+                ReportStatus.ARCHIVED,
+            }
+        )
+        published = Q(submitted_revisions__report__in=published_reports)
+        primary = Q(confirmed_for_revisions__report__in=published_reports)
         allowed |= Q(private_plan__isnull=True) & (published | primary)
     return Attachment.objects.filter(allowed).distinct()
 

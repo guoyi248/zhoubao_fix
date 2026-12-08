@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElDatePicker, ElMessage, ElMessageBox } from "element-plus";
 import {
-  ArrowLeft,
-  ArrowRight,
+  AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
-  Loading,
-  MagicStick,
+  Loader2,
   Plus,
   Search,
-  WarningFilled,
-} from "@element-plus/icons-vue";
+  Sparkles,
+} from "lucide-vue-next";
 import api from "@/utils/api";
 import { weekRange, type Period } from "@/utils/week";
 
@@ -162,8 +162,12 @@ async function flushAllPending() {
   }
 }
 
+let sheetReqId = 0;
+
 async function loadSheet(options: { scrollToEnd?: boolean } = {}) {
+  const reqId = ++sheetReqId;
   await flushAllPending();
+  if (reqId !== sheetReqId) return;
   loading.value = true;
   error.value = "";
   try {
@@ -171,6 +175,7 @@ async function loadSheet(options: { scrollToEnd?: boolean } = {}) {
     if (anchorDate.value && weeksMode.value !== "all") params.anchor = anchorDate.value;
     if (includePeriodId.value && weeksMode.value !== "all") params.include_period = includePeriodId.value;
     const { data } = await api.get<SheetResponse>("/admin/reports/progress", { params });
+    if (reqId !== sheetReqId) return;
     periods.value = data.periods;
     members.value = data.members;
     aiSummaries.value = data.ai_summaries || {};
@@ -192,14 +197,14 @@ async function loadSheet(options: { scrollToEnd?: boolean } = {}) {
     resizeAllTextareas();
     if (options.scrollToEnd) {
       await nextTick();
-      if (scrollContainer.value) {
+      if (reqId === sheetReqId && scrollContainer.value) {
         scrollContainer.value.scrollLeft = scrollContainer.value.scrollWidth;
       }
     }
   } catch (e: any) {
-    error.value = e.response?.data?.message || e.message || "成员进度表加载失败";
+    if (reqId === sheetReqId) error.value = e.response?.data?.message || e.message || "成员进度表加载失败";
   } finally {
-    loading.value = false;
+    if (reqId === sheetReqId) loading.value = false;
   }
 }
 
@@ -346,10 +351,13 @@ async function fillCurrentWeekAiBlanks() {
   const current = periods.value.find((p) => p.is_current) || periods.value[periods.value.length - 1];
   if (!current || batchFilling.value) return;
 
-  const targets = filteredMembers.value.filter((m) => {
-    const key = cellKey(m.id, current.id);
-    return !(cellDrafts[key] ?? "").trim() && Boolean(aiSummaries.value[key]?.summary?.trim());
-  });
+  const targets = filteredMembers.value
+    .map((m) => {
+      const key = cellKey(m.id, current.id);
+      const summary = aiSummaries.value[key]?.summary?.trim() || "";
+      return !(cellDrafts[key] ?? "").trim() && summary ? { key, summary } : null;
+    })
+    .filter((item): item is { key: string; summary: string } => item !== null);
 
   if (!targets.length) {
     ElMessage.info(`第 ${current.iso_week} 周没有可自动填入的空白 AI 总结单元格`);
@@ -359,9 +367,8 @@ async function fillCurrentWeekAiBlanks() {
   batchFilling.value = true;
   let savedCount = 0;
   try {
-    for (const member of targets) {
-      const key = cellKey(member.id, current.id);
-      cellDrafts[key] = aiSummaries.value[key].summary.trim();
+    for (const { key, summary } of targets) {
+      cellDrafts[key] = summary;
       cellStates[key] = "dirty";
       await saveCell(key);
       if ((cellStates[key] as CellSaveState) === "saved") savedCount++;
@@ -499,12 +506,12 @@ onBeforeUnmount(() => {
           class="save-pill error"
           @click="retryFailedCells"
         >
-          <el-icon><WarningFilled /></el-icon>
+          <AlertTriangle :size="13" />
           {{ globalStatus.text }} · 重试
         </button>
         <span v-else-if="globalStatus" class="save-pill" :class="globalStatus.kind">
-          <el-icon v-if="globalStatus.kind === 'saving'" class="is-loading"><Loading /></el-icon>
-          <el-icon v-else-if="globalStatus.kind === 'saved'"><Check /></el-icon>
+          <Loader2 v-if="globalStatus.kind === 'saving'" :size="13" class="spin-icon" />
+          <Check v-else-if="globalStatus.kind === 'saved'" :size="13" />
           {{ globalStatus.text }}
         </span>
         <el-button :icon="Download" :disabled="loading || !periods.length" @click="exportExcel">
@@ -536,10 +543,10 @@ onBeforeUnmount(() => {
             <el-option label="全部已有周" value="all" />
           </el-select>
           <div v-if="weeksMode !== 'all'" class="pager-group">
-            <el-button size="small" :icon="ArrowLeft" @click="shiftWindow(-Number(weeksMode))">更早</el-button>
+            <el-button size="small" :icon="ChevronLeft" @click="shiftWindow(-Number(weeksMode))">更早</el-button>
             <el-button size="small" @click="jumpToToday">回到本周</el-button>
             <el-button size="small" @click="shiftWindow(Number(weeksMode))">
-              更晚 <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+              更晚 <ChevronRight :size="14" class="btn-right-icon" />
             </el-button>
           </div>
         </div>
@@ -547,7 +554,7 @@ onBeforeUnmount(() => {
           <el-button size="small" :icon="Plus" @click="addColumnOpen = true">添加周列</el-button>
           <el-button
             size="small"
-            :icon="MagicStick"
+            :icon="Sparkles"
             :loading="batchFilling"
             title="将本周已有 AI 总结且空白的单元格填入"
             @click="fillCurrentWeekAiBlanks"
@@ -587,7 +594,7 @@ onBeforeUnmount(() => {
               <th scope="row" class="member-cell">
                 <div class="member-info">
                   <span class="row-num" aria-hidden="true">{{ rIdx + 1 }}</span>
-                  <span class="avatar small-avatar" aria-hidden="true">{{ member.display_name.slice(-1) }}</span>
+                  <span class="avatar small-avatar" aria-hidden="true">{{ member.display_name.slice(0, 1) }}</span>
                   <div class="member-text">
                     <strong>{{ member.display_name }}</strong>
                     <small>{{ member.department_name || member.username }}</small>
@@ -632,7 +639,7 @@ onBeforeUnmount(() => {
                       @mousedown.prevent
                       @click="applyAiSummary(member, period)"
                     >
-                      <el-icon><MagicStick /></el-icon>
+                      <Sparkles :size="12" />
                       引用 AI
                     </button>
                     <span
@@ -740,6 +747,15 @@ onBeforeUnmount(() => {
   color: #b42318;
   border-color: #f3c1be;
   cursor: pointer;
+}
+.spin-icon {
+  animation: progress-spin 1s linear infinite;
+}
+.btn-right-icon {
+  margin-left: 4px;
+}
+@keyframes progress-spin {
+  to { transform: rotate(360deg); }
 }
 .sheet-scroll {
   width: 100%;

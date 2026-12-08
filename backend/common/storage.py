@@ -5,20 +5,38 @@
 import hashlib
 import logging
 import shutil
+import threading
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
 from django.conf import settings
 from common.exceptions import ObjectNotFound
 
 logger = logging.getLogger(__name__)
 
 LOCAL_ROOT = Path(settings.MEDIA_ROOT or Path(settings.BASE_DIR) / "media")
+
+
+class _HashingReader:
+    """流式读取包装器：边读取边计算 SHA-256 与字节数，避免整文件缓存在内存中。"""
+
+    def __init__(self, stream: BinaryIO):
+        self._stream = stream
+        self._sha = hashlib.sha256()
+        self.size = 0
+
+    def read(self, amt: int = -1) -> bytes:
+        chunk = self._stream.read(amt)
+        if chunk:
+            self._sha.update(chunk)
+            self.size += len(chunk)
+        return chunk
+
+    @property
+    def sha256(self) -> str:
+        return self._sha.hexdigest()
 
 
 class LocalStorage:
@@ -113,39 +131,48 @@ class S3Storage:
 
     def __init__(self):
         self._client = None
+        self._lock = threading.Lock()
 
     @property
     def client(self):
         if self._client is None:
-            self._client = boto3.client(
-                "s3",
-                endpoint_url=settings.S3_ENDPOINT,
-                aws_access_key_id=settings.S3_ACCESS_KEY,
-                aws_secret_access_key=settings.S3_SECRET_KEY,
-                region_name=settings.S3_REGION,
-                config=Config(signature_version="s3v4", connect_timeout=3, read_timeout=30, retries={"max_attempts": 1}),
-            )
+            with self._lock:
+                if self._client is None:
+                    import boto3
+                    from botocore.config import Config
+
+                    self._client = boto3.client(
+                        "s3",
+                        endpoint_url=settings.S3_ENDPOINT,
+                        aws_access_key_id=settings.S3_ACCESS_KEY,
+                        aws_secret_access_key=settings.S3_SECRET_KEY,
+                        region_name=settings.S3_REGION,
+                        config=Config(
+                            signature_version="s3v4",
+                            connect_timeout=3,
+                            read_timeout=30,
+                            retries={"max_attempts": 1},
+                        ),
+                    )
         return self._client
 
     def upload_stream(self, bucket, object_key, file_obj, content_type="application/octet-stream"):
-        sha = hashlib.sha256()
-        size = 0
-        chunks = []
-        while True:
-            chunk = file_obj.read(8 * 1024 * 1024)
-            if not chunk:
-                break
-            sha.update(chunk)
-            size += len(chunk)
-            chunks.append(chunk)
-        self.client.put_object(Bucket=bucket, Key=object_key, Body=b"".join(chunks), ContentType=content_type)
-        return {"sha256": sha.hexdigest(), "size": size}
+        reader = _HashingReader(file_obj)
+        self.client.upload_fileobj(
+            reader,
+            bucket,
+            object_key,
+            ExtraArgs={"ContentType": content_type},
+        )
+        return {"sha256": reader.sha256, "size": reader.size}
 
     def download_to_bytes(self, bucket, object_key):
         with closing(self.generate_download_stream(bucket, object_key)) as stream:
             return stream.read()
 
     def generate_download_stream(self, bucket, object_key):
+        from botocore.exceptions import ClientError
+
         try:
             return self.client.get_object(Bucket=bucket, Key=object_key)["Body"]
         except ClientError as exc:

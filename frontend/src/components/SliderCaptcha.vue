@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Refresh, DArrowRight, Check } from "@element-plus/icons-vue";
+import { Check, ChevronsRight, RefreshCw } from "lucide-vue-next";
 
 export interface SliderCaptchaPayload {
   captcha_id: string;
@@ -113,7 +113,7 @@ function onPointerUp(event: PointerEvent) {
         aria-label="刷新拼图验证"
         @click="emit('refresh')"
       >
-        <el-icon><Refresh /></el-icon>
+        <RefreshCw :size="14" />
       </button>
     </div>
 
@@ -133,7 +133,8 @@ function onPointerUp(event: PointerEvent) {
         @pointerup="onPointerUp"
         @pointercancel="onPointerUp"
       >
-        <el-icon><Check v-if="settled" /><DArrowRight v-else /></el-icon>
+        <Check v-if="settled" :size="16" />
+        <ChevronsRight v-else :size="16" />
       </button>
     </div>
   </div>

@@ -9,6 +9,7 @@ import {
   Clock,
   FilePenLine,
   FileText,
+  FolderGit2,
   Mail,
   Presentation,
   Sparkles,
@@ -17,10 +18,17 @@ import {
   AlertCircle,
 } from "lucide-vue-next";
 import ReportOriginalDrawer from "@/components/report/ReportOriginalDrawer.vue";
+import UploadProgressCard from "@/components/report/UploadProgressCard.vue";
 import { useUserStore } from "@/stores/user";
 import api from "@/utils/api";
 import { enterPresentationFullscreen } from "@/utils/presentation";
-import { reportFileAccept, sendReportFile } from "@/utils/reportUpload";
+import {
+  describeUploadError,
+  reportFileAccept,
+  sendReportFile,
+  validateReportFile,
+  type UploadProgress,
+} from "@/utils/reportUpload";
 import { dateText, weekRange, type Overview, type Period, type ReportRow } from "@/utils/week";
 import { analysisLabels } from "@/utils/weeklyServices";
 import { onAmbientMove, useCountUp, useStaggerEntrance } from "@/composables/useMotion";
@@ -45,6 +53,7 @@ const filter = ref<"all" | "submitted" | "missing">("all");
 const fileInput = ref<HTMLInputElement>();
 const dragOver = ref(false);
 const uploading = ref(false);
+const uploadProgress = ref<UploadProgress | null>(null);
 const uploadError = ref("");
 const loading = ref(true);
 const error = ref("");
@@ -55,9 +64,8 @@ const { play: playEntrance } = useStaggerEntrance(dashboardEl, "[data-stagger]")
 const period = computed(() => report.value?.period);
 const editable = computed(() => report.value?.status === "draft" || report.value?.status === "resubmitted");
 const ownPublished = computed(() =>
-  (user.isAdmin ? overview.value?.submitted : history.value)?.find(
-    (r) => r.id === report.value?.id && r.current_revision_id,
-  ),
+  overview.value?.submitted.find((r) => r.id === report.value?.id && r.current_revision_id)
+  || history.value.find((r) => r.id === report.value?.id && r.current_revision_id),
 );
 const previous = computed(() =>
   history.value.filter((r) => r.current_revision_id && r.id !== report.value?.id).slice(0, 6),
@@ -75,16 +83,12 @@ const totalMembers = computed(() => submittedCount.value + missingCount.value);
 const submissionRate = computed(() =>
   totalMembers.value > 0 ? Math.round((submittedCount.value / totalMembers.value) * 100) : 0,
 );
-const personalHistoryCount = computed(() => history.value.filter((r) => r.current_revision_id).length);
-const personalAttachmentCount = computed(() => report.value?.attachment_count || 0);
 
 // Count-up 数字增长动画
 const animTotal = useCountUp(totalMembers, 0.72);
 const animSubmitted = useCountUp(submittedCount, 0.78);
 const animMissing = useCountUp(missingCount, 0.78);
 const animRate = useCountUp(submissionRate, 0.88);
-const animPersonalHistory = useCountUp(personalHistoryCount, 0.72);
-const animAttachments = useCountUp(personalAttachmentCount, 0.6);
 
 const filters = computed(() => [
   { value: "all", name: "全部成员", count: totalMembers.value },
@@ -108,13 +112,23 @@ async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const { data } = await api.get<CurrentReport>("/me/reports/current");
-    report.value = data;
+    const overviewEndpoint = user.isAdmin ? "/admin/reports/overview" : "/me/reports/team/overview";
     if (user.isAdmin) {
-      const team = await api.get<Overview>("/admin/reports/overview", { params: { period: data.period.id } });
-      overview.value = team.data;
+      const [currentRes, teamRes] = await Promise.all([
+        api.get<CurrentReport>("/me/reports/current"),
+        api.get<Overview>(overviewEndpoint),
+      ]);
+      report.value = currentRes.data;
+      overview.value = teamRes.data;
     } else {
-      history.value = (await api.get<ReportRow[]>("/me/reports/")).data;
+      const [currentRes, teamRes, histRes] = await Promise.all([
+        api.get<CurrentReport>("/me/reports/current"),
+        api.get<Overview>(overviewEndpoint),
+        api.get<ReportRow[]>("/me/reports/"),
+      ]);
+      report.value = currentRes.data;
+      overview.value = teamRes.data;
+      history.value = histRes.data;
     }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : "周报加载失败";
@@ -136,20 +150,26 @@ async function upload(files?: FileList | null) {
     uploadError.value = "请先选择一份周报，上传后可以继续添加附件。";
     return;
   }
-  if (!reportFileAccept.split(",").some((ext) => file.name.toLowerCase().endsWith(ext))) {
-    uploadError.value = "请选择 Word、Excel、PPT、PDF、TXT 或 Markdown 文件。";
+  const preCheck = validateReportFile(file, report.value.attachment_limits?.file_bytes);
+  if (preCheck) {
+    uploadError.value = preCheck;
     return;
   }
   uploadError.value = "";
   uploading.value = true;
   try {
-    const uploaded = await sendReportFile("/me/reports/" + report.value.id + "/attachments", file);
+    const uploaded = await sendReportFile(
+      "/me/reports/" + report.value.id + "/attachments",
+      file,
+      (progress) => { uploadProgress.value = progress; },
+    );
     report.value.attachment_count++;
     await router.push({ path: "/reports/current", query: { file: uploaded.id } });
   } catch (cause) {
-    uploadError.value = cause instanceof Error ? cause.message : "文件上传失败，请重试。";
+    uploadError.value = describeUploadError(cause, report.value.attachment_limits?.file_bytes);
   } finally {
     uploading.value = false;
+    uploadProgress.value = null;
   }
 }
 
@@ -212,11 +232,10 @@ onMounted(load);
 
     <!-- 骨架屏加载态 -->
     <template v-if="loading">
-      <div class="bento-grid">
-        <div v-for="n in 4" :key="n" class="kpi-card glass-panel">
-          <div class="skeleton-shimmer" style="width: 44%; height: 14px; margin-bottom: 16px"></div>
-          <div class="skeleton-shimmer" style="width: 58%; height: 34px; margin-bottom: 12px"></div>
-          <div class="skeleton-shimmer" style="width: 72%; height: 12px"></div>
+      <div class="metrics-strip glass-panel">
+        <div v-for="n in 4" :key="n" class="metric-cell">
+          <div class="skeleton-shimmer" style="width: 48%; height: 12px; margin-bottom: 10px"></div>
+          <div class="skeleton-shimmer" style="width: 42%; height: 28px"></div>
         </div>
       </div>
       <div class="workspace-grid">
@@ -232,203 +251,158 @@ onMounted(load);
     </template>
 
     <template v-else-if="!error">
-      <!-- 第二层：Bento Grid 核心统计卡片（仅使用真实接口数据） -->
-      <section v-if="user.isAdmin && overview" class="bento-grid" aria-label="本周团队统计">
-        <article class="kpi-card kpi-featured glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">周报提交率</span>
-            <span class="kpi-badge good">{{ animSubmitted }} / {{ animTotal }}</span>
+      <!-- 第二层：克制一体化本周概览条（单行 4 列，告别 4 张臃肿重复大卡片） -->
+      <section v-if="overview" class="metrics-strip glass-panel" data-stagger aria-label="本周团队统计">
+        <div class="metric-cell metric-rate">
+          <div class="metric-top">
+            <span class="metric-label">本周提交率</span>
+            <span class="metric-ratio num-font">{{ animSubmitted }}/{{ animTotal }}</span>
           </div>
-          <div class="kpi-value num-font">
-            {{ animRate }}<small>%</small>
-          </div>
-          <div class="progress-track" role="progressbar" :aria-valuenow="submissionRate" aria-valuemin="0" aria-valuemax="100">
-            <div class="progress-fill" :style="{ width: submissionRate + '%' }"></div>
-          </div>
-        </article>
-
-        <article class="kpi-card glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">团队成员</span>
-            <span class="kpi-icon"><Users :size="16" :stroke-width="1.8" /></span>
-          </div>
-          <div class="kpi-value num-font">{{ animTotal }}</div>
-          <p class="kpi-hint">本周应交周报成员总数</p>
-        </article>
-
-        <article class="kpi-card glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">已提交人数</span>
-            <span class="kpi-icon good"><CheckCircle2 :size="16" :stroke-width="1.8" /></span>
-          </div>
-          <div class="kpi-value num-font accent">{{ animSubmitted }}</div>
-          <p class="kpi-hint">支持一键进入组会展示与 AI 解析</p>
-        </article>
-
-        <article class="kpi-card glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">待提交人数</span>
-            <span class="kpi-icon" :class="missingCount ? 'waiting' : 'good'">
-              <AlertCircle :size="16" :stroke-width="1.8" />
-            </span>
-          </div>
-          <div class="kpi-value num-font" :class="{ amber: missingCount > 0 }">{{ animMissing }}</div>
-          <p class="kpi-hint">
-            <router-link v-if="missingCount" to="/reminders" class="inline-action">前往邮箱提醒 →</router-link>
-            <span v-else>本周全员均已提交</span>
-          </p>
-        </article>
-      </section>
-
-      <!-- 普通成员视角的精简统计卡片 -->
-      <section v-else-if="report && period" class="bento-grid member-bento" aria-label="个人周报概览">
-        <article class="kpi-card kpi-featured glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">本周状态</span>
-            <span class="pill" :class="editable ? 'waiting' : 'good'">{{ stateLabel }}</span>
-          </div>
-          <div class="kpi-status-text">{{ editable ? '等待提交本周周报' : '本周周报已就绪' }}</div>
-          <p class="kpi-hint">截止时间 {{ dateText(period.deadline, true) }}（北京时间）</p>
-        </article>
-
-        <article class="kpi-card glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">已提交历史周报</span>
-            <span class="kpi-icon good"><FileText :size="16" :stroke-width="1.8" /></span>
-          </div>
-          <div class="kpi-value num-font">{{ animPersonalHistory }}</div>
-          <p class="kpi-hint"><router-link to="/reports" class="inline-action">浏览全部历史记录 →</router-link></p>
-        </article>
-
-        <article class="kpi-card glass-panel ambient-card" data-stagger @mousemove="onAmbientMove">
-          <div class="kpi-top">
-            <span class="kpi-label">本周附件</span>
-            <span class="kpi-icon"><UploadCloud :size="16" :stroke-width="1.8" /></span>
-          </div>
-          <div class="kpi-value num-font">
-            {{ animAttachments }}<small> / {{ report.attachment_limits.count }}</small>
-          </div>
-          <p class="kpi-hint">支持 Word / Excel / PPT / PDF / Markdown</p>
-        </article>
-      </section>
-
-      <!-- 第三层：不对称双列工作区（核心列表 + 个人提交与快捷工具） -->
-      <div class="workspace-grid">
-        <!-- 左侧主栏：管理员看成员提交情况，普通成员看往期提交 -->
-        <section v-if="user.isAdmin && overview && period" class="surface-card glass-panel" data-stagger aria-labelledby="team-title">
-          <header class="card-head">
-            <div>
-              <h2 id="team-title">成员提交情况</h2>
-              <p class="card-sub">点击文件名可快速查阅原文，或直接查看 AI 解析与组会展示</p>
+          <div class="metric-row">
+            <strong class="metric-val num-font">{{ animRate }}<small>%</small></strong>
+            <div class="progress-track" role="progressbar" :aria-valuenow="submissionRate" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill" :style="{ width: submissionRate + '%' }"></div>
             </div>
-            <router-link class="link-button" to="/admin/reports">
-              往期周报 <ArrowRight :size="14" :stroke-width="1.9" />
-            </router-link>
-          </header>
+          </div>
+        </div>
 
-          <div class="toolbar">
-            <div class="filters" role="group" aria-label="按提交状态筛选成员">
-              <button
-                v-for="tab in filters"
-                :key="tab.value"
-                type="button"
-                :aria-pressed="filter === tab.value"
-                @click="filter = tab.value"
-              >
-                {{ tab.name }} <b class="num-font">{{ tab.count }}</b>
+        <div class="metric-cell">
+          <div class="metric-top">
+            <span class="metric-label">团队成员</span>
+            <Users :size="14" :stroke-width="1.8" class="metric-ico" />
+          </div>
+          <strong class="metric-val num-font">{{ animTotal }}<small>人</small></strong>
+        </div>
+
+        <div class="metric-cell">
+          <div class="metric-top">
+            <span class="metric-label">已提交</span>
+            <CheckCircle2 :size="14" :stroke-width="1.8" class="metric-ico good" />
+          </div>
+          <strong class="metric-val num-font accent">{{ animSubmitted }}<small>人</small></strong>
+        </div>
+
+        <div class="metric-cell">
+          <div class="metric-top">
+            <span class="metric-label">待提交</span>
+            <AlertCircle :size="14" :stroke-width="1.8" class="metric-ico" :class="missingCount ? 'waiting' : 'good'" />
+          </div>
+          <strong class="metric-val num-font" :class="{ amber: missingCount > 0 }">{{ animMissing }}<small>人</small></strong>
+        </div>
+      </section>
+
+      <!-- 第三层：不对称双列工作区（全员共享成员提交情况 + 个人提交与快捷工具） -->
+      <div class="workspace-grid">
+        <div class="main-stack">
+          <!-- 左侧主栏：全员可见本周成员提交情况 -->
+          <section v-if="overview && period" class="surface-card glass-panel" data-stagger aria-labelledby="team-title">
+            <header class="card-head">
+              <h2 id="team-title">成员提交情况</h2>
+              <router-link class="link-button" to="/team-reports">
+                全部团队周报 <ArrowRight :size="14" :stroke-width="1.9" />
+              </router-link>
+            </header>
+
+            <div class="toolbar">
+              <div class="filters" role="group" aria-label="按提交状态筛选成员">
+                <button
+                  v-for="tab in filters"
+                  :key="tab.value"
+                  type="button"
+                  :aria-pressed="filter === tab.value"
+                  @click="filter = tab.value"
+                >
+                  {{ tab.name }} <b class="num-font">{{ tab.count }}</b>
+                </button>
+              </div>
+              <router-link v-if="user.isAdmin && overview.missing.length" class="link-button" to="/reminders">
+                <Mail :size="14" :stroke-width="1.85" /> 邮箱提醒
+              </router-link>
+            </div>
+
+            <div class="team-row column-head" :class="{ 'member-view': !user.isAdmin }" aria-hidden="true">
+              <span>成员</span><span>周报文件</span><span>AI 解析</span><span v-if="user.isAdmin">组会</span>
+            </div>
+
+            <div class="team-list" v-auto-animate>
+              <template v-if="filter !== 'missing'">
+                <article v-for="row in overview.submitted" :key="row.id" class="team-row" :class="{ 'member-view': !user.isAdmin }">
+                  <div class="person">
+                    <span class="avatar" aria-hidden="true">{{ Array.from(row.owner_name)[0] }}</span>
+                    <div class="person-copy">
+                      <strong>{{ row.owner_name }}</strong>
+                      <small class="state-done">已提交</small>
+                    </div>
+                  </div>
+                  <div class="file-cell">
+                    <button class="file-title" :title="publishedTitle(row)" @click="openRow = row">
+                      {{ publishedTitle(row) }}
+                    </button>
+                    <small class="num-font">
+                      第 {{ row.revision_no }} 版<span v-if="row.submitted_at"> · {{ dateText(row.submitted_at, true) }} 提交</span>
+                    </small>
+                  </div>
+                  <router-link
+                    class="ai-link"
+                    :to="{ path: '/analysis', query: { period: period.id, revision: row.current_revision_id } }"
+                  >
+                    <Sparkles :size="13" :stroke-width="1.8" aria-hidden="true" />
+                    <span class="mobile-only">AI 解析 · </span>{{ analysisLabels[row.analysis_status] || '查看解析' }}
+                  </router-link>
+                  <div v-if="user.isAdmin" class="row-actions">
+                    <router-link
+                      class="link-button"
+                      :aria-label="'展示' + row.owner_name + '的周报'"
+                      :to="{ path: '/admin/presentation', query: { period: period.id, revision: row.current_revision_id } }"
+                      @click="enterPresentationFullscreen($event)"
+                    >
+                      展示
+                    </router-link>
+                  </div>
+                </article>
+              </template>
+
+              <template v-if="filter !== 'submitted'">
+                <article v-for="member in overview.missing" :key="member.id" class="team-row missing-row" :class="{ 'member-view': !user.isAdmin }">
+                  <div class="person">
+                    <span class="avatar quiet" aria-hidden="true">{{ Array.from(member.name)[0] }}</span>
+                    <div class="person-copy">
+                      <strong>{{ member.name }}</strong>
+                      <small class="state-pending">待提交</small>
+                    </div>
+                  </div>
+                  <span class="missing-file" aria-hidden="true">尚未提交本周周报</span>
+                </article>
+              </template>
+            </div>
+
+            <p v-if="!filters.find((t) => t.value === filter)?.count" class="empty-copy">
+              {{ filter === 'missing' ? '本周成员均已提交。' : filter === 'submitted' ? '本周尚无人提交。' : '本周暂无成员。' }}
+            </p>
+          </section>
+
+          <!-- 普通成员额外展示个人近期提交 -->
+          <section v-if="!user.isAdmin && previous.length" class="surface-card glass-panel" data-stagger aria-labelledby="history-title">
+            <header class="card-head">
+              <h2 id="history-title">我的往期提交</h2>
+              <router-link class="link-button" to="/reports">
+                全部历史 <ArrowRight :size="14" :stroke-width="1.9" />
+              </router-link>
+            </header>
+            <div class="history-list">
+              <button v-for="row in previous" :key="row.id" class="published history-row" @click="openRow = row">
+                <span class="soft-icon" aria-hidden="true"><FileText :size="17" :stroke-width="1.75" /></span>
+                <span class="file-cell">
+                  <strong class="file-title">{{ publishedTitle(row) }}</strong>
+                  <small class="num-font">
+                    {{ weekLabel(row) }} · 第 {{ row.revision_no }} 版<span v-if="row.submitted_at"> · {{ dateText(row.submitted_at, true) }} 提交</span>
+                  </small>
+                </span>
+                <ArrowRight :size="15" :stroke-width="1.8" class="row-arrow" aria-hidden="true" />
               </button>
             </div>
-            <router-link v-if="overview.missing.length" class="link-button" to="/reminders">
-              <Mail :size="14" :stroke-width="1.85" /> 邮箱提醒
-            </router-link>
-          </div>
-
-          <div class="team-row column-head" aria-hidden="true">
-            <span>成员</span><span>周报文件</span><span>AI 解析</span><span>组会</span>
-          </div>
-
-          <div class="team-list" v-auto-animate>
-            <template v-if="filter !== 'missing'">
-              <article v-for="row in overview.submitted" :key="row.id" class="team-row">
-                <div class="person">
-                  <span class="avatar" aria-hidden="true">{{ Array.from(row.owner_name)[0] }}</span>
-                  <div class="person-copy">
-                    <strong>{{ row.owner_name }}</strong>
-                    <small class="state-done">已提交</small>
-                  </div>
-                </div>
-                <div class="file-cell">
-                  <button class="file-title" :title="publishedTitle(row)" @click="openRow = row">
-                    {{ publishedTitle(row) }}
-                  </button>
-                  <small class="num-font">
-                    第 {{ row.revision_no }} 版<span v-if="row.submitted_at"> · {{ dateText(row.submitted_at, true) }} 提交</span>
-                  </small>
-                </div>
-                <router-link
-                  class="ai-link"
-                  :to="{ path: '/analysis', query: { period: period.id, revision: row.current_revision_id } }"
-                >
-                  <Sparkles :size="13" :stroke-width="1.8" aria-hidden="true" />
-                  <span class="mobile-only">AI 解析 · </span>{{ analysisLabels[row.analysis_status] || '查看解析' }}
-                </router-link>
-                <div class="row-actions">
-                  <router-link
-                    class="link-button"
-                    :aria-label="'展示' + row.owner_name + '的周报'"
-                    :to="{ path: '/admin/presentation', query: { period: period.id, revision: row.current_revision_id } }"
-                    @click="enterPresentationFullscreen($event)"
-                  >
-                    展示
-                  </router-link>
-                </div>
-              </article>
-            </template>
-
-            <template v-if="filter !== 'submitted'">
-              <article v-for="member in overview.missing" :key="member.id" class="team-row missing-row">
-                <div class="person">
-                  <span class="avatar quiet" aria-hidden="true">{{ Array.from(member.name)[0] }}</span>
-                  <div class="person-copy">
-                    <strong>{{ member.name }}</strong>
-                    <small class="state-pending">待提交</small>
-                  </div>
-                </div>
-                <span class="missing-file" aria-hidden="true">尚未提交本周周报</span>
-              </article>
-            </template>
-          </div>
-
-          <p v-if="!filters.find((t) => t.value === filter)?.count" class="empty-copy">
-            {{ filter === 'missing' ? '本周成员均已提交。' : filter === 'submitted' ? '本周尚无人提交。' : '本周暂无成员。' }}
-          </p>
-        </section>
-
-        <!-- 普通成员左侧主栏：往期提交 -->
-        <section v-if="!user.isAdmin" class="surface-card glass-panel" data-stagger aria-labelledby="history-title">
-          <header class="card-head">
-            <div>
-              <h2 id="history-title">近期提交</h2>
-              <p class="card-sub">点击任意记录可快速预览已发布的周报原文</p>
-            </div>
-            <router-link class="link-button" to="/reports">
-              全部周报 <ArrowRight :size="14" :stroke-width="1.9" />
-            </router-link>
-          </header>
-          <div class="history-list">
-            <button v-for="row in previous" :key="row.id" class="published history-row" @click="openRow = row">
-              <span class="soft-icon" aria-hidden="true"><FileText :size="17" :stroke-width="1.75" /></span>
-              <span class="file-cell">
-                <strong class="file-title">{{ publishedTitle(row) }}</strong>
-                <small class="num-font">
-                  {{ weekLabel(row) }} · 第 {{ row.revision_no }} 版<span v-if="row.submitted_at"> · {{ dateText(row.submitted_at, true) }} 提交</span>
-                </small>
-              </span>
-              <ArrowRight :size="15" :stroke-width="1.8" class="row-arrow" aria-hidden="true" />
-            </button>
-          </div>
-          <p v-if="!previous.length" class="empty-copy">暂无往期周报。</p>
-        </section>
+          </section>
+        </div>
 
         <!-- 右侧副栏：个人提交入口 + 团队工具快捷通道 -->
         <aside class="side-stack">
@@ -465,11 +439,19 @@ onMounted(load);
               >
                 <span class="upload-icon"><UploadCloud :size="20" :stroke-width="1.75" /></span>
                 <span>
-                  <strong>{{ uploading ? '正在上传…' : report.attachment_count ? '继续添加附件' : '拖放或选择周报文件' }}</strong>
-                  <small>支持 Word、Excel、PPT、PDF、TXT 或 Markdown</small>
+                  <strong>{{ uploading ? '正在上传文件…' : report.attachment_count ? '继续添加附件' : '拖放或选择周报文件' }}</strong>
+                  <small>Word · Excel · PPT · PDF · MD</small>
                 </span>
               </button>
-              <p v-if="uploadError" class="upload-error" role="alert">{{ uploadError }}</p>
+              <UploadProgressCard v-if="uploadProgress" :progress="uploadProgress" class="dash-progress" />
+              <el-alert
+                v-if="uploadError"
+                type="error"
+                show-icon
+                class="dash-upload-error"
+                :title="'上传失败：' + uploadError"
+                @close="uploadError = ''"
+              />
             </template>
 
             <footer class="personal-foot">
@@ -483,37 +465,33 @@ onMounted(load);
             </footer>
           </section>
 
-          <!-- 第四层：AI 解析、知识库与快捷工作流入口 -->
+          <!-- 第四层：精简工作流快捷入口 -->
           <section class="surface-card quick-links glass-panel" data-stagger aria-label="快捷入口">
             <header class="card-head compact-head">
-              <h2>工作流直达</h2>
+              <h2>快捷入口</h2>
             </header>
             <div class="quick-grid">
               <router-link
                 class="quick-item"
                 :to="period ? { path: '/analysis', query: { period: period.id } } : '/analysis'"
               >
-                <span class="soft-icon"><Sparkles :size="16" :stroke-width="1.8" /></span>
-                <div class="quick-copy">
-                  <strong>AI 周报解析</strong>
-                  <small>查看本周进展摘要与关键结论</small>
-                </div>
+                <span class="soft-icon"><Sparkles :size="15" :stroke-width="1.8" /></span>
+                <strong class="quick-label">AI 周报解析</strong>
+                <ArrowRight :size="14" class="row-arrow" />
+              </router-link>
+              <router-link class="quick-item" to="/achievements">
+                <span class="soft-icon blue"><FolderGit2 :size="15" :stroke-width="1.8" /></span>
+                <strong class="quick-label">团队成果</strong>
                 <ArrowRight :size="14" class="row-arrow" />
               </router-link>
               <router-link class="quick-item" to="/knowledge">
-                <span class="soft-icon blue"><BookOpen :size="16" :stroke-width="1.8" /></span>
-                <div class="quick-copy">
-                  <strong>组内知识库</strong>
-                  <small>沉淀规范文档与协作资料</small>
-                </div>
+                <span class="soft-icon"><BookOpen :size="15" :stroke-width="1.8" /></span>
+                <strong class="quick-label">组内知识库</strong>
                 <ArrowRight :size="14" class="row-arrow" />
               </router-link>
               <router-link class="quick-item" :to="user.isAdmin ? '/admin/progress' : '/private-plans'">
-                <span class="soft-icon amber"><Calendar :size="16" :stroke-width="1.8" /></span>
-                <div class="quick-copy">
-                  <strong>{{ user.isAdmin ? '成员进度表' : '个人计划' }}</strong>
-                  <small>{{ user.isAdmin ? '跨周追踪团队成员任务脉络' : '管理仅自己可见的待办计划' }}</small>
-                </div>
+                <span class="soft-icon amber"><Calendar :size="15" :stroke-width="1.8" /></span>
+                <strong class="quick-label">{{ user.isAdmin ? '成员进度表' : '个人计划' }}</strong>
                 <ArrowRight :size="14" class="row-arrow" />
               </router-link>
             </div>
@@ -522,7 +500,12 @@ onMounted(load);
       </div>
     </template>
 
-    <ReportOriginalDrawer :row="openRow" :admin="user.isAdmin" @close="openRow = undefined" />
+    <ReportOriginalDrawer
+      :row="openRow"
+      :admin="user.isAdmin"
+      :team="!user.isAdmin"
+      @close="openRow = undefined"
+    />
   </div>
 </template>
 
@@ -624,109 +607,77 @@ onMounted(load);
 .btn-primary:active,
 .btn-secondary:active { transform: scale(0.97); }
 
-/* ── 第二层 Bento Grid 统计卡片 ── */
-.bento-grid {
+/* ── 第二层 一体化本周概览条（紧凑、克制、不占满首屏） ── */
+.metrics-strip {
   display: grid;
-  grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: 1.55fr repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
-.bento-grid.member-bento {
-  grid-template-columns: 1.45fr repeat(2, minmax(0, 1fr));
-}
-.kpi-card {
+.metric-cell {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  padding: 20px 22px;
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius-lg);
-  transition:
-    transform var(--dur-panel) var(--ease-out),
-    border-color var(--dur-panel) var(--ease-out),
-    box-shadow var(--dur-panel) var(--ease-out);
+  padding: 15px 20px;
 }
-.kpi-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--glass-edge-hover);
-  box-shadow: var(--glass-shadow-hover);
+.metric-cell + .metric-cell {
+  border-left: 1px solid var(--line);
 }
-.kpi-featured {
-  background: linear-gradient(155deg, rgb(255 255 255 / 90%) 0%, rgb(236 247 240 / 82%) 100%);
-}
-.kpi-top {
+.metric-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.kpi-label {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-.kpi-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: rgb(20 48 36 / 6%);
-  color: var(--muted);
-}
-.kpi-icon.good { background: var(--soft); color: var(--teal); }
-.kpi-icon.waiting { background: var(--amber-bg); color: var(--amber); }
-.kpi-badge {
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  font-family: var(--font-num);
-  font-size: 12px;
-  font-weight: 600;
-}
-.kpi-badge.good { background: var(--soft); color: var(--teal); }
-
-.kpi-value {
-  margin: 14px 0 8px;
-  font-size: var(--text-kpi);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-}
-.kpi-value small {
-  font-size: 0.48em;
-  font-weight: 600;
-  color: var(--muted);
-  margin-left: 2px;
-}
-.kpi-value.accent { color: var(--teal); }
-.kpi-value.amber { color: var(--amber); }
-
-.kpi-status-text {
-  margin: 14px 0 8px;
-  font-family: var(--font-serif);
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--ink);
-  line-height: 1.3;
-}
-.kpi-hint {
+.metric-label {
   color: var(--muted);
   font-size: 12.5px;
-  line-height: 1.5;
-}
-.inline-action {
-  color: var(--teal);
   font-weight: 500;
-  text-decoration: none;
 }
-.inline-action:hover { text-decoration: underline; }
+.metric-ratio {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal);
+  background: var(--soft);
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+}
+.metric-ico { color: var(--muted-subtle); flex: none; }
+.metric-ico.good { color: var(--teal); }
+.metric-ico.waiting { color: var(--amber); }
+
+.metric-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.metric-val {
+  font-size: clamp(24px, 2vw, 30px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.metric-val small {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 3px;
+}
+.metric-val.accent { color: var(--teal); }
+.metric-val.amber { color: var(--amber); }
 
 .progress-track {
+  flex: 1;
+  min-width: 60px;
   height: 6px;
-  margin-top: 8px;
   border-radius: var(--radius-pill);
-  background: rgb(20 48 36 / 10%);
+  background: rgb(20 48 36 / 9%);
   overflow: hidden;
 }
 .progress-fill {
@@ -736,14 +687,15 @@ onMounted(load);
   transition: width 820ms var(--ease-out);
 }
 
-/* ── 第三层不对称双列工作区 ── */
+/* ── 第三层不对称双列工作区（1280px 起稳稳呈现优雅双列） ── */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.58fr) minmax(300px, 1fr);
-  gap: var(--space-5);
+  grid-template-columns: minmax(0, 1fr) 308px;
+  gap: var(--space-4);
   align-items: start;
 }
-.side-stack {
+.side-stack,
+.main-stack {
   display: grid;
   gap: var(--space-5);
   min-width: 0;
@@ -809,17 +761,20 @@ onMounted(load);
 }
 .filters b { margin-left: 3px; font-weight: 600; opacity: 0.85; }
 
-/* 成员表格行 */
+/* 成员表格行（姓名列加宽防 4-5 字中文折行） */
 .team-row {
   display: grid;
-  grid-template-columns: minmax(112px, 1fr) minmax(150px, 2.35fr) minmax(96px, 0.9fr) minmax(60px, 0.55fr);
-  column-gap: 14px;
+  grid-template-columns: minmax(144px, 1.25fr) minmax(140px, 2.15fr) minmax(88px, 0.85fr) minmax(54px, 0.45fr);
+  column-gap: 12px;
   align-items: center;
-  padding: 13px 10px;
+  padding: 12px 10px;
   border-top: 1px solid var(--line);
   min-width: 0;
   border-radius: 0;
   transition: background-color var(--dur-hover) var(--ease-out);
+}
+.team-row.member-view {
+  grid-template-columns: minmax(144px, 1.25fr) minmax(150px, 2.35fr) minmax(88px, 0.85fr);
 }
 .team-list .team-row:hover {
   background: rgb(255 255 255 / 62%);
@@ -959,7 +914,8 @@ onMounted(load);
   color: var(--teal);
   border-radius: 11px;
 }
-.upload-error { color: var(--danger); font-size: 13px; margin: 0 0 12px; }
+.dash-progress { margin-bottom: 12px; }
+.dash-upload-error { margin-bottom: 12px; border-radius: 10px; }
 
 .personal-foot {
   display: flex;
@@ -973,14 +929,14 @@ onMounted(load);
 .draft-note { color: var(--muted); font-size: 12.5px; }
 
 /* 快捷工作流卡片 */
-.quick-links { padding-bottom: 14px; }
-.quick-grid { display: grid; gap: 6px; }
+.quick-links { padding-bottom: 12px; }
+.quick-grid { display: grid; gap: 4px; }
 .quick-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 11px 10px;
-  border-radius: 12px;
+  gap: 11px;
+  padding: 8px 9px;
+  border-radius: 10px;
   border: 1px solid transparent;
   text-decoration: none;
   color: var(--ink);
@@ -989,14 +945,13 @@ onMounted(load);
     border-color var(--dur-hover) var(--ease-out),
     transform var(--dur-hover) var(--ease-out);
 }
+.quick-item .soft-icon { width: 32px; height: 32px; border-radius: 9px; }
 .quick-item:hover {
   background: rgb(255 255 255 / 72%);
   border-color: var(--line);
   transform: translateX(2px);
 }
-.quick-copy { flex: 1; min-width: 0; }
-.quick-copy strong { display: block; font-size: 14px; font-weight: 600; color: var(--ink); }
-.quick-copy small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.quick-label { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--ink); }
 .row-arrow {
   flex: none;
   color: var(--muted-subtle);
@@ -1005,17 +960,18 @@ onMounted(load);
 .quick-item:hover .row-arrow { transform: translateX(3px); color: var(--teal); }
 
 /* ── 容器响应式 ── */
-@container (max-width: 980px) {
-  .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bento-grid.member-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bento-grid.member-bento .kpi-featured { grid-column: 1 / -1; }
+@container (max-width: 820px) {
+  .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-cell:nth-child(3) { border-left: 0; }
+  .metric-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .workspace-grid { grid-template-columns: 1fr; }
 }
-@container (max-width: 620px) {
-  .bento-grid,
-  .bento-grid.member-bento { grid-template-columns: 1fr; }
+@container (max-width: 560px) {
+  .metrics-strip { grid-template-columns: 1fr; }
+  .metric-cell + .metric-cell { border-left: 0; border-top: 1px solid var(--line); }
   .period-chip + .period-chip { padding-left: 0; border-left: 0; }
-  .team-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 4px; }
+  .team-row,
+  .team-row.member-view { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 4px; }
   .person { grid-column: 1; grid-row: 1; }
   .person-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .person small { margin: 0; }

@@ -75,7 +75,6 @@ onMounted(loadCaptcha);
 <template>
   <AuthFrame>
     <h1 id="auth-title">登录工作区</h1>
-    <p class="auth-lead">输入账号密码并拖动拼图，快速进入本周周报空间</p>
     <el-form label-position="top" @submit.prevent="handleLogin">
       <el-form-item label="账号">
         <el-input v-model="form.username" autocomplete="username" placeholder="工号或用户名" />

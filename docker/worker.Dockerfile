@@ -5,7 +5,8 @@ ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     PYTHONUTF8=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend
 
 # bookworm-backports 提供 LibreOffice 25.2 系列
 RUN sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list.d/debian.sources \
@@ -37,8 +38,8 @@ RUN groupadd --gid 10001 app \
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 WORKDIR /app
 COPY pyproject.toml .
+RUN mkdir -p backend && pip install --no-cache-dir -i $PIP_INDEX_URL -e .
 COPY backend/ backend/
-RUN pip install --no-cache-dir -i $PIP_INDEX_URL -e .
 
 USER app
-CMD ["celery", "-A", "config", "worker", "-Q", "default,preview,ai", "--loglevel=INFO"]
+CMD ["celery", "-A", "config", "worker", "-Q", "default,preview,ai", "--max-tasks-per-child=50", "--loglevel=INFO"]

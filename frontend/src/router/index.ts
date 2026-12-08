@@ -43,6 +43,11 @@ const routes = [
     component: () => import("@/views/member/MyReportsView.vue"),
   },
   {
+    path: "/team-reports",
+    name: "team-reports",
+    component: () => import("@/views/admin/AllReportsView.vue"),
+  },
+  {
     path: "/private-plans",
     name: "private-plans",
     component: () => import("@/views/member/PrivatePlansView.vue"),
@@ -50,6 +55,8 @@ const routes = [
   { path: "/reminders", name: "reminders", component: () => import("@/views/member/RemindersView.vue") },
   { path: "/analysis", name: "analysis", component: () => import("@/views/member/AnalysisView.vue") },
   { path: "/knowledge", name: "knowledge", component: () => import("@/views/member/KnowledgeBaseView.vue") },
+  { path: "/achievements", name: "achievements", component: () => import("@/views/member/AchievementsView.vue") },
+  { path: "/achievements/repos/:id", name: "repo-detail", component: () => import("@/views/member/RepoDetailView.vue") },
   { path: "/admin/presentation", name: "presentation", component: () => import("@/views/admin/MeetingModeView.vue") },
   { path: "/admin/settings", name: "system-settings", component: () => import("@/views/admin/SystemSettingsView.vue") },
   // ── 管理员 ────────────────────────────────────────────
@@ -78,6 +85,10 @@ const routes = [
     name: "audit-log",
     component: () => import("@/views/admin/AuditLogView.vue"),
   },
+  {
+    path: "/:pathMatch(.*)*",
+    redirect: "/",
+  },
 ];
 
 const router = createRouter({
@@ -98,6 +109,7 @@ router.beforeEach(async (to) => {
   } else if (adminPage && !store.isSessionFresh(60_000)) {
     // 60 秒内已核验过身份时直接放行，超过则后台静默复核，避免切页白等
     void store.fetchMe().then(() => {
+      if (router.currentRoute.value.fullPath !== to.fullPath) return;
       if (!store.isAuthenticated) void router.replace({ name: "login", query: { next: to.fullPath } });
       else if (adminPage && !store.isAdmin) void router.replace({ name: "dashboard" });
     });

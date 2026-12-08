@@ -127,7 +127,7 @@ onMounted(load);
     <fieldset v-if="state" :disabled="busy || uploading">
       <div class="section-block">
         <h2>站点命名</h2>
-        <p class="hint">显示在左上角导航栏、登录页和浏览器标签页中（最多 24 个字）。</p>
+        <p class="hint">导航栏、登录页与标签页标题（≤ 24 字）。</p>
         <label class="name-field">
           <span>系统名称</span>
           <input v-model="siteName" type="text" maxlength="24" required placeholder="周报空间" />
@@ -137,8 +137,8 @@ onMounted(load);
       <div class="section-block">
         <div class="wallpaper-head">
           <div>
-            <h2>静态壁纸</h2>
-            <p class="hint">全站统一使用轻量静态壁纸，不再加载大体积动态视频，节省服务器带宽。</p>
+            <h2>页面壁纸</h2>
+            <p class="hint">选择预设壁纸或上传自定义图片。</p>
           </div>
           <div>
             <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="onFileSelected" />
@@ -170,7 +170,7 @@ onMounted(load);
             <span>自定义壁纸</span>
           </button>
         </div>
-        <small class="upload-tip">支持 PNG / JPG / WebP，最大 10 MB；服务端会自动压缩为轻量 WebP（最大 1920×1080）并开启 24 小时浏览器缓存。</small>
+        <small class="upload-tip">支持 PNG / JPG / WebP，≤ 10 MB（自动压缩为 WebP）。</small>
       </div>
     </fieldset>
 
@@ -193,11 +193,11 @@ h2 { margin: 0; font-size: 16px; }
 .section-block { display: grid; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .name-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; max-width: 380px; }
 .name-field input {
-  border: 1px solid #a7b9ad;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 72%);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--glass-field);
   color: var(--ink);
-  padding: 9px 11px;
+  padding: 9px 12px;
   min-height: 39px;
   font: inherit;
   font-weight: 400;

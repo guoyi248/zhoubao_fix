@@ -37,10 +37,14 @@ export const useUserStore = defineStore("user", () => {
         user.value = data;
         lastVerifiedAt = Date.now();
         return data;
-      } catch {
-        user.value = null;
-        lastVerifiedAt = 0;
-        return null;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        // 仅在首次未登录或明确 401/403 鉴权失败时清空会话，避免短暂网络波动误踢出登录
+        if (!user.value || status === 401 || status === 403) {
+          user.value = null;
+          lastVerifiedAt = 0;
+        }
+        return user.value;
       } finally {
         loading.value = false;
         inFlightMe = null;
@@ -69,9 +73,13 @@ export const useUserStore = defineStore("user", () => {
   }
 
   async function logout() {
-    await api.post("/auth/logout");
-    user.value = null;
-    lastVerifiedAt = 0;
+    try {
+      await api.post("/auth/logout");
+    } finally {
+      user.value = null;
+      lastVerifiedAt = 0;
+      window.dispatchEvent(new Event("weekly:logout"));
+    }
   }
 
   function clearUser() {

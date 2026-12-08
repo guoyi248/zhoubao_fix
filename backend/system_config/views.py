@@ -75,7 +75,8 @@ def attachment_policy(request):
 def list_config(request):
     if not request.user.is_admin:
         raise PermissionDeniedError()
-    return Response(dict(SystemSetting.objects.exclude(key__in=KEYS.values()).values_list("key", "value")))
+    excluded = {*KEYS.values(), "achievements.github"}
+    return Response(dict(SystemSetting.objects.exclude(key__in=excluded).values_list("key", "value")))
 
 
 @api_view(["GET", "PATCH"])
@@ -222,6 +223,13 @@ def appearance_config(request):
     value = {"version": data["version"] + 1, "values": new_values}
     if not _persist(request, row, value, "外观与命名", reset):
         return _error("其他管理员已更新此配置，请重新载入后再保存。", 409)
+    if reset:
+        old_key = old_values.get("custom_wallpaper_key")
+        if isinstance(old_key, str) and old_key:
+            try:
+                storage_mod.storage.delete_object(settings.S3_BUCKET_PREVIEWS, old_key)
+            except Exception:
+                pass
     return Response(appearance.get_appearance_state(value))
 
 

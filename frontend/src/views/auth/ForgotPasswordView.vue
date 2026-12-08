@@ -69,7 +69,7 @@ onMounted(loadCaptcha);
 <template>
   <AuthFrame>
     <h1 id="auth-title">找回密码</h1>
-    <p class="auth-lead">输入你的账号或已绑定邮箱，系统将向对应邮箱发送一次性重置链接</p>
+    <p class="auth-lead">通过绑定邮箱接收一次性重置链接</p>
 
     <div v-if="successMessage" class="sent-box">
       <el-alert type="success" :closable="false" show-icon :title="successMessage" />

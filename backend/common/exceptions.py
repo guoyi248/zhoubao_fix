@@ -108,6 +108,12 @@ class PreviewFailedError(WeeklyReportError):
     default_detail = "附件无法生成在线预览，请下载原件或上传 PDF"
 
 
+class StorageUnavailableError(WeeklyReportError):
+    status_code = 503
+    default_code = "STORAGE_UNAVAILABLE"
+    default_detail = "文件存储服务暂不可用，请稍后重试或联系管理员"
+
+
 # ── 版本冲突 ──────────────────────────────────────────────
 
 
