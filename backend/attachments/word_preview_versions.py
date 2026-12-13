@@ -23,8 +23,7 @@ def validate_word_archive(archive: ZipFile) -> None:
         raise ValueError("Word 文件解压后过大，无法生成公式预览。")
     xml_bytes = sum(
         part.file_size for part in members
-        if part.filename == "[Content_Types].xml"
-        or (part.filename.startswith("word/") and part.filename.endswith((".xml", ".rels")))
+        if part.filename.lower().endswith((".xml", ".rels"))
     )
     if xml_bytes > MAX_WORD_XML_BYTES:
         raise ValueError("Word 文件的排版数据过大，无法生成公式预览。")
@@ -34,7 +33,7 @@ def has_omml(data: bytes) -> bool:
     with ZipFile(io.BytesIO(data)) as archive:
         validate_word_archive(archive)
         for name in archive.namelist():
-            if not STORY_PART.fullmatch(name):
+            if not STORY_PART.fullmatch(name.replace("\\", "/")):
                 continue
             with archive.open(name) as xml:
                 for _, element in etree.iterparse(xml, events=("end",), resolve_entities=False, no_network=True):

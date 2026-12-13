@@ -12,6 +12,7 @@ import requests
 from django.conf import settings
 from .mime_utils import is_office_file
 from .office_renderer import convert_with_libreoffice
+from .word_package import normalize_word_package, part_name
 from .word_preview_versions import EQUATION_VERSION
 
 logger = logging.getLogger(__name__)
@@ -65,8 +66,9 @@ def valid_word_source(data, extension):
         return data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) or data.lstrip().startswith(b"{\\rtf")
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as package:
-            return "word/document.xml" in package.namelist()
-    except zipfile.BadZipFile:
+            return any(part_name(item.orig_filename) == "word/document.xml"
+                       for item in package.infolist() if not item.is_dir())
+    except (zipfile.BadZipFile, ValueError):
         return False
 
 
@@ -96,7 +98,8 @@ def convert_via_gotenberg(file_bytes: bytes, filename: str) -> bytes | None:
         )
         if response.ok and response.content.startswith(b"%PDF-"):
             return response.content
-        logger.warning("Gotenberg conversion failed (HTTP %s)", response.status_code)
+        logger.warning("Gotenberg conversion failed (HTTP %s, trace %s)",
+                       response.status_code, response.headers.get("Gotenberg-Trace", "-"))
     except requests.RequestException as exc:
         logger.warning("Gotenberg unavailable: %s", exc)
     return None
@@ -161,9 +164,19 @@ def convert_and_store(attachment, *, require_office_layout=False):
     try:
         formulas_prepared = False
         if word and extension in {".docx", ".docm"}:
-            from .word_equations import prepare_word_equations
+            from .word_equations import UnsupportedEquation, prepare_word_equations
 
-            prepared = prepare_word_equations(file_bytes)
+            normalized = normalize_word_package(file_bytes)
+            if normalized is not file_bytes:
+                logger.info("Normalized Word package paths for attachment %s", attachment.pk)
+            file_bytes = normalized
+            try:
+                prepared = prepare_word_equations(file_bytes)
+            except UnsupportedEquation:
+                # Keep the original math markup for Writer. Archive, XML and
+                # rendering limits still abort conversion.
+                logger.warning("Using native Word equation rendering for attachment %s", attachment.pk)
+                prepared = None
             if prepared is not None:
                 file_bytes = prepared
                 formulas_prepared = True

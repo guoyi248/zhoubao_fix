@@ -27,6 +27,10 @@ LITERAL_TEXT = str.maketrans({"\\": r"\backslash ", "_": r"\_", "{": r"\{", "}":
 math_config.svg2 = False
 
 
+class UnsupportedEquation(ValueError):
+    """An equation that the vector renderer cannot faithfully represent."""
+
+
 def _parse(xml):
     return etree.fromstring(xml, parser=etree.XMLParser(resolve_entities=False, no_network=True))
 
@@ -49,11 +53,11 @@ def _math_picture(equation, word, picture_id, relationship_id, filename, default
         value = char.get(math + "val", "∫").translate(NARY_ALIASES)
         if value not in NARY_OPERATORS or len(value) != 1:
             # omml2latex otherwise silently substitutes an integral for unknown operators.
-            raise ValueError("Unsupported n-ary operator in Word equation")
+            raise UnsupportedEquation("Unsupported n-ary operator in Word equation")
         char.set(math + "val", value)
     latex = convert_omml(equation)[1:-1].strip()
     if not latex:
-        raise ValueError("Word equation contained no renderable content")
+        raise UnsupportedEquation("Word equation contained no renderable content")
     size = equation.find(".//" + word + "sz")
     points = float(size.get(word + "val", default_size)) / 2 if size is not None else default_size / 2
     if not 0.5 <= points <= 819:

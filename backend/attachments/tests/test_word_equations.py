@@ -66,6 +66,38 @@ def test_unsupported_large_operator_cannot_be_mistaken_for_an_integral():
         prepare_word_equations(equation_document(UNION.replace("∪", "☂")))
 
 
+def test_unsupported_equation_uses_native_math_after_package_repair(local_files, monkeypatch, settings):
+    import hashlib
+    from types import SimpleNamespace
+    from attachments.converter import convert_and_store
+
+    source = io.BytesIO(equation_document(UNION.replace("∪", "☂")))
+    with ZipFile(source, "a") as package:
+        package.writestr("word@media/", b"")
+    raw = source.getvalue().replace(b"word@media/", b"word\\media/")
+    attachment = SimpleNamespace(pk="test", original_filename="math.docx", original_object_key="test/math",
+                                 detected_mime="application/zip", source_sha256=hashlib.sha256(raw).hexdigest())
+    local_files.upload_stream(settings.S3_BUCKET_ORIGINALS, attachment.original_object_key, io.BytesIO(raw))
+    calls = []
+
+    def render(data, name):
+        calls.append(data)
+        with fitz.open() as pdf:
+            pdf.new_page()
+            return pdf.tobytes()
+
+    monkeypatch.setattr("attachments.converter.convert_via_gotenberg", render)
+    assert convert_and_store(attachment)["converter_version"] == "8"
+    assert len(calls) == 1 and has_omml(calls[0])
+    with ZipFile(io.BytesIO(calls[0])) as repaired:
+        assert all("\\" not in item.orig_filename for item in repaired.infolist())
+        assert "☂".encode() in repaired.read("word/document.xml")
+    assert local_files.download_to_bytes(settings.S3_BUCKET_ORIGINALS, attachment.original_object_key) == raw
+    monkeypatch.setattr("attachments.word_preview_versions.MAX_WORD_XML_BYTES", 128)
+    assert convert_and_store(attachment) is None
+    assert len(calls) == 1
+
+
 def test_oversized_xml_rejected_before_parsing(monkeypatch):
     from attachments import word_preview_versions
 

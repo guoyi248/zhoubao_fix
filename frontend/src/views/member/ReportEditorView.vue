@@ -144,7 +144,7 @@ async function changeFiles(action: () => Promise<void>, isUpload = false) {
   }
 }
 
-async function sendFile(url: string, file: File) {
+async function sendFile(url: string, file: File, replacing = false) {
   const preCheck = validateReportFile(file, report.value?.attachment_limits?.file_bytes);
   if (preCheck) {
     throw new Error(preCheck);
@@ -153,26 +153,22 @@ async function sendFile(url: string, file: File) {
     uploadProgress.value = progress;
   });
   if (data.preview_status?.available) selectedId.value = data.id;
-  return data;
+  requestedFile = data.id;
+  const displayName = data.uploaded_filename || data.original_filename;
+  if (data.status === "failed") {
+    ElMessage.warning(`${displayName} 原件已保存，预览生成失败`);
+  } else if (data.status === "rejected") {
+    uploadError.value = `${displayName} 未通过安全扫描，请移除后更换安全文件。`;
+    ElMessage.error("文件未通过安全扫描");
+  } else {
+    ElMessage.success(replacing ? "附件已替换" : `${displayName} 上传成功`);
+  }
 }
 
 function handleUpload(file: { raw?: File }) {
   const raw = file.raw;
   if (!raw) return;
-  return changeFiles(async () => {
-    const data = await sendFile(`/me/reports/${report.value.id}/attachments`, raw);
-    requestedFile = data.id;
-    const displayName = data.uploaded_filename || data.original_filename;
-    if (data.status === "failed") {
-      uploadError.value = `${displayName} 原件已保存，但在线预览生成失败，请点击「重试预览」或导出为 PDF 后重新上传。`;
-      ElMessage.warning("原件已上传，但在线预览生成失败");
-    } else if (data.status === "rejected") {
-      uploadError.value = `${displayName} 未通过安全扫描，请移除后更换安全文件。`;
-      ElMessage.error("文件未通过安全扫描");
-    } else {
-      ElMessage.success(`${displayName} 上传成功`);
-    }
-  }, true);
+  return changeFiles(() => sendFile(`/me/reports/${report.value.id}/attachments`, raw), true);
 }
 
 function removeAttachment(att: AttInfo) {
@@ -192,9 +188,7 @@ function replaceAttachment(att: AttInfo, file: File) {
     const preCheck = validateReportFile(file, report.value?.attachment_limits?.file_bytes);
     if (preCheck) throw new Error(preCheck);
     await ElMessageBox.confirm(`用“${file.name}”替换这个附件？`, "确认替换", { type: "warning" });
-    const replacement = await sendFile(`/attachments/${att.id}/replace`, file);
-    requestedFile = replacement.id;
-    ElMessage.success("附件已替换");
+    await sendFile(`/attachments/${att.id}/replace`, file, true);
   }, true);
 }
 
@@ -240,7 +234,7 @@ function limitSize(bytes: number) {
   return bytes.toLocaleString() + " B";
 }
 function formatSize(b: number) { if (!b) return ""; return b < 1024 ? `${b}B` : b < 1048576 ? `${(b/1024).toFixed(1)}KB` : `${(b/1048576).toFixed(1)}MB`; }
-const sl: Record<string,string> = { quarantined:"等待扫描",scanning:"扫描中",rejected:"已拒绝",stored:"已存储",compatibility_check:"检测中",converting:"转PDF中",preview_ready:"可预览",preview_warning:"可预览(警告)",user_confirmed:"已确认",ready:"就绪",ready_with_warning:"就绪(警告)",failed:"失败" };
+const sl: Record<string,string> = { quarantined:"等待扫描",scanning:"扫描中",rejected:"已拒绝",stored:"已存储",compatibility_check:"检测中",converting:"转PDF中",preview_ready:"可预览",preview_warning:"可预览(警告)",user_confirmed:"已确认",ready:"就绪",ready_with_warning:"就绪(警告)",failed:"预览失败" };
 const sc: Record<string,string> = { quarantined:"info",scanning:"warning",rejected:"danger",stored:"success",preview_ready:"",preview_warning:"warning",user_confirmed:"success",ready:"success",failed:"danger",converting:"warning" };
 </script>
 
