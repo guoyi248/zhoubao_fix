@@ -4,8 +4,10 @@ Django 基础设置。
 """
 
 import os
+import secrets
 from datetime import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,9 +28,43 @@ if os.environ.get("DJANGO_SETTINGS_MODULE") == "config.settings.development":
                 value = value[1:-1]
             os.environ.setdefault(key.strip(), value)
 
+def _local_django_secret_key():
+    """Load or create a machine-local Django secret. Never ship a known default."""
+    folder = BASE_DIR / "secrets"
+    keyfile = folder / "django.key"
+    if keyfile.is_file():
+        value = keyfile.read_text(encoding="utf-8").strip()
+        if not value:
+            raise ImproperlyConfigured("本地主钥文件为空。")
+        return value
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        value = secrets.token_urlsafe(64)
+        with NamedTemporaryFile(dir=folder, delete=False, mode="w", encoding="utf-8") as stream:
+            temp = Path(stream.name)
+            stream.write(value)
+        try:
+            os.link(temp, keyfile)
+        except FileExistsError:
+            pass
+        finally:
+            temp.unlink(missing_ok=True)
+        try:
+            os.chmod(keyfile, 0o600)
+        except OSError:
+            pass
+        stored = keyfile.read_text(encoding="utf-8").strip()
+        if not stored:
+            raise ImproperlyConfigured("无法生成本地主钥。")
+        return stored
+    except OSError as exc:
+        raise ImproperlyConfigured("未配置 DJANGO_SECRET_KEY，且无法写入本地主钥文件。") from exc
+
+
 # Existing installations may have encrypted credentials with the environment value.
 # Keep that exact value even when a file is also configured.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+SECRET_KEY_FROM_DEPLOYMENT = bool(SECRET_KEY)
 if not SECRET_KEY:
     secret_key_file = os.environ.get("DJANGO_SECRET_KEY_FILE")
     if secret_key_file:
@@ -38,8 +74,10 @@ if not SECRET_KEY:
             raise ImproperlyConfigured("无法读取 DJANGO_SECRET_KEY_FILE，请检查主钥文件和挂载权限。") from exc
         if not SECRET_KEY.strip():
             raise ImproperlyConfigured("DJANGO_SECRET_KEY_FILE 的主钥文件为空。")
+        SECRET_KEY_FROM_DEPLOYMENT = True
     else:
-        SECRET_KEY = "CHANGE-ME-IN-PRODUCTION"
+        SECRET_KEY = _local_django_secret_key()
+        SECRET_KEY_FROM_DEPLOYMENT = False
 
 DEBUG = False
 
