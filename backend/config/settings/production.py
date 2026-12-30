@@ -32,17 +32,31 @@ STORAGES = {
 }
 
 # 跨 Worker 共享缓存（用于 Session、密码重置令牌、限流与 GitHub 树缓存）
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": os.environ.get("CACHE_REDIS_URL") or os.environ.get("REDIS_URL", "redis://redis:6379/2"),  # noqa: F405
-        "KEY_PREFIX": "weekly_report",
+_redis_url = os.environ.get("CACHE_REDIS_URL") or os.environ.get("REDIS_URL")  # noqa: F405
+if _redis_url:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _redis_url,
+            "KEY_PREFIX": "weekly_report",
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "weekly-report",
+        }
+    }
 
 # Celery
-CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")  # noqa: F405
-CELERY_RESULT_BACKEND = os.environ.get(  # noqa: F405
-    "CELERY_RESULT_BACKEND",
-    "redis://redis:6379/1",
-)
+if os.environ.get("REDIS_URL"):  # noqa: F405
+    CELERY_BROKER_URL = os.environ["REDIS_URL"]  # noqa: F405
+    CELERY_RESULT_BACKEND = os.environ.get(  # noqa: F405
+        "CELERY_RESULT_BACKEND",
+        "redis://redis:6379/1",
+    )
+else:
+    CELERY_BROKER_URL = "memory://"
+    CELERY_RESULT_BACKEND = "cache+memory://"
+    CELERY_TASK_ALWAYS_EAGER = True

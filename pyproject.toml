@@ -2,7 +2,7 @@
 name = "weekly-report"
 version = "0.1.0"
 description = "周报整合系统 — 模块化单体后端"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 

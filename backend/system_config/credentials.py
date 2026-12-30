@@ -41,10 +41,15 @@ class CredentialUnavailable(ImproperlyConfigured):
 
 
 def _write_cipher():
-    if settings.SECRET_KEY == "CHANGE-ME-IN-PRODUCTION":
-        if settings.SETTINGS_MODULE != "config.settings.development" or settings.DATABASES["default"]["ENGINE"] != "django.db.backends.sqlite3":
-            raise ImproperlyConfigured("保存凭据前，请为部署设置独立的 DJANGO_SECRET_KEY。")
+    generated_key = not getattr(settings, "SECRET_KEY_FROM_DEPLOYMENT", True)
+    development_sqlite = (
+        settings.SETTINGS_MODULE == "config.settings.development"
+        and settings.DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3"
+    )
+    if generated_key and development_sqlite:
         return "local", _local_cipher(True)
+    if generated_key and settings.SETTINGS_MODULE == "config.settings.production":
+        raise ImproperlyConfigured("保存凭据前，请为部署设置独立的 DJANGO_SECRET_KEY。")
     return "app", _fernet(settings.SECRET_KEY)
 
 
