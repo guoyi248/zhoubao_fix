@@ -57,8 +57,10 @@ def _local_django_secret_key():
         if not stored:
             raise ImproperlyConfigured("无法生成本地主钥。")
         return stored
-    except OSError as exc:
-        raise ImproperlyConfigured("未配置 DJANGO_SECRET_KEY，且无法写入本地主钥文件。") from exc
+    except OSError:
+        # Published hosts may mount the app read-only. Keep a process-local key
+        # instead of refusing to start or shipping a known default.
+        return secrets.token_urlsafe(64)
 
 
 # Existing installations may have encrypted credentials with the environment value.
@@ -165,20 +167,54 @@ ASGI_APPLICATION = "config.asgi.application"
 
 # ── 数据库 ────────────────────────────────────────────────
 
-DATABASES = {
-    "default": {
+def _database_from_url(url: str) -> dict:
+    from urllib.parse import unquote, urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise ImproperlyConfigured("DATABASE_URL 必须是 PostgreSQL 连接地址。")
+    return {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("DATABASE_NAME", "weekly_report"),
-        "USER": os.environ.get("DATABASE_USER", "weekly_app"),
-        "PASSWORD": os.environ.get("DATABASE_PASSWORD", ""),
-        "HOST": os.environ.get("DATABASE_HOST", "localhost"),
-        "PORT": os.environ.get("DATABASE_PORT", "5432"),
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
         "CONN_MAX_AGE": 300,
         "OPTIONS": {
             "connect_timeout": 10,
         },
     }
-}
+
+
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {"default": _database_from_url(os.environ["DATABASE_URL"])}
+elif os.environ.get("DATABASE_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("DATABASE_NAME", "weekly_report"),
+            "USER": os.environ.get("DATABASE_USER", "weekly_app"),
+            "PASSWORD": os.environ.get("DATABASE_PASSWORD", ""),
+            "HOST": os.environ["DATABASE_HOST"],
+            "PORT": os.environ.get("DATABASE_PORT", "5432"),
+            "CONN_MAX_AGE": 300,
+            "OPTIONS": {
+                "connect_timeout": 10,
+            },
+        }
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {
+                "timeout": 20,
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=20000;",
+            },
+        }
+    }
 
 # ── 密码哈希 ──────────────────────────────────────────────
 
