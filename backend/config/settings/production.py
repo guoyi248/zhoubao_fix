@@ -7,7 +7,28 @@ from .base import *  # noqa: F403
 
 DEBUG = False
 
-ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",") if h]  # noqa: F405
+def _hosted_allowed_hosts():
+    hosts = [
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "testserver",
+        "zhoubao-fix.apps.grok.bot",
+        ".apps.grok.bot",
+        ".vercel.app",
+    ]
+    for value in (
+        os.environ.get("VERCEL_URL"),
+        os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"),
+        os.environ.get("CURSOR_APP_HOST"),
+    ):
+        if value:
+            hosts.append(value.replace("https://", "").replace("http://", "").split("/")[0])
+    return hosts
+
+
+_allowed = os.environ.get("DJANGO_ALLOWED_HOSTS", "").strip()  # noqa: F405
+ALLOWED_HOSTS = [h for h in _allowed.split(",") if h] if _allowed else _hosted_allowed_hosts()
 
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]  # noqa: F405
 for _origin_host in (

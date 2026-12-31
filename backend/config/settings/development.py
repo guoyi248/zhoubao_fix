@@ -9,7 +9,7 @@ from .base import *  # noqa: F403
 
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "api", "*"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "api", "testserver"]
 
 # 自动检测：DATABASE_URL 优先，其次 Docker 中的 DATABASE_HOST，否则 SQLite
 if os.environ.get("DATABASE_URL"):
