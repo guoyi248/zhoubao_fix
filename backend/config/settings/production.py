@@ -44,10 +44,15 @@ for _origin_host in (
 CORS_ALLOWED_ORIGINS = CSRF_TRUSTED_ORIGINS
 CORS_ALLOW_CREDENTIALS = True
 
-# HTTP 模式（内网不强制 HTTPS）
-SESSION_COOKIE_SECURE = False
-CSRF_COOKIE_SECURE = False
+# 内网 HTTP 部署保持原样；Grok Build 的 HTTPS 托管打开安全 cookie。
+_hosted_https = bool(os.environ.get("CURSOR_APP_ID"))  # noqa: F405
+SESSION_COOKIE_SECURE = _hosted_https
+CSRF_COOKIE_SECURE = _hosted_https
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False  # 前端 SPA 需要读取 CSRF cookie
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_HSTS_SECONDS = 0
 
 # 静态文件（Django 5.2+ 使用 STORAGES）
