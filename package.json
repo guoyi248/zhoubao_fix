@@ -1,0 +1,8 @@
+{
+  "name": "zhoubao-fix",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix frontend ci && npm --prefix frontend run build",
+    "dev": "npm --prefix frontend run dev"
+  }
+}

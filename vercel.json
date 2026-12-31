@@ -1,0 +1,13 @@
+{
+  "framework": null,
+  "installCommand": "npm --prefix frontend ci && pip install -r requirements.txt",
+  "buildCommand": "npm --prefix frontend run build",
+  "outputDirectory": "frontend/dist",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/health", "destination": "/api/index" },
+    { "source": "/health/(.*)", "destination": "/api/index" },
+    { "source": "/static/(.*)", "destination": "/api/index" },
+    { "source": "/((?!api/|health|assets/|pet-webm/|favicon.svg).*)", "destination": "/index.html" }
+  ]
+}

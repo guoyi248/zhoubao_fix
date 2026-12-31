@@ -10,6 +10,15 @@ DEBUG = False
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",") if h]  # noqa: F405
 
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]  # noqa: F405
+for _origin_host in (
+    os.environ.get("VERCEL_URL"),
+    os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"),
+    os.environ.get("CURSOR_APP_HOST"),
+):
+    if _origin_host:
+        _origin = _origin_host if _origin_host.startswith("http") else f"https://{_origin_host}"
+        if _origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_origin)
 
 CORS_ALLOWED_ORIGINS = CSRF_TRUSTED_ORIGINS
 CORS_ALLOW_CREDENTIALS = True
@@ -32,17 +41,31 @@ STORAGES = {
 }
 
 # 跨 Worker 共享缓存（用于 Session、密码重置令牌、限流与 GitHub 树缓存）
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": os.environ.get("CACHE_REDIS_URL") or os.environ.get("REDIS_URL", "redis://redis:6379/2"),  # noqa: F405
-        "KEY_PREFIX": "weekly_report",
+_redis_url = os.environ.get("CACHE_REDIS_URL") or os.environ.get("REDIS_URL")  # noqa: F405
+if _redis_url:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _redis_url,
+            "KEY_PREFIX": "weekly_report",
+        }
     }
-}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "weekly-report",
+        }
+    }
 
 # Celery
-CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")  # noqa: F405
-CELERY_RESULT_BACKEND = os.environ.get(  # noqa: F405
-    "CELERY_RESULT_BACKEND",
-    "redis://redis:6379/1",
-)
+if os.environ.get("REDIS_URL"):  # noqa: F405
+    CELERY_BROKER_URL = os.environ["REDIS_URL"]  # noqa: F405
+    CELERY_RESULT_BACKEND = os.environ.get(  # noqa: F405
+        "CELERY_RESULT_BACKEND",
+        "redis://redis:6379/1",
+    )
+else:
+    CELERY_BROKER_URL = "memory://"
+    CELERY_RESULT_BACKEND = "cache+memory://"
+    CELERY_TASK_ALWAYS_EAGER = True

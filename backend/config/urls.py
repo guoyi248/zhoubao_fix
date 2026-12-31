@@ -1,8 +1,10 @@
 """Root URL configuration."""
 
-from django.urls import include, path
+from django.urls import include, path, re_path
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.http import JsonResponse
+
+from config.spa import spa_file
 
 # ── 健康检查 ──────────────────────────────────────────────
 
@@ -74,4 +76,9 @@ urlpatterns = [
     path("api/v1/me/private-plans/", include("private_plans.urls")),
     path("api/v1/admin/audit/", include("audit.urls")),
     path("api/v1/admin/config/", include("system_config.urls")),
+
+    # Vue history routes and built assets. API and health stay on Django.
+    re_path(r"^(?P<path>(?:assets|pet-webm)/.*)$", spa_file, name="spa-asset"),
+    path("favicon.svg", spa_file, {"path": "favicon.svg"}, name="spa-favicon"),
+    re_path(r"^(?P<path>.*)$", spa_file, name="spa-index"),
 ]
