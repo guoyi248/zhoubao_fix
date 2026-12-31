@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "installCommand": "npm --prefix frontend ci && pip install -r requirements.txt",
+  "installCommand": "npm --prefix frontend ci && python3 -m pip install --break-system-packages -r requirements.txt",
   "buildCommand": "npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
   "rewrites": [
