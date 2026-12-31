@@ -4,8 +4,10 @@ Django 基础设置。
 """
 
 import os
+import secrets
 from datetime import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,9 +28,45 @@ if os.environ.get("DJANGO_SETTINGS_MODULE") == "config.settings.development":
                 value = value[1:-1]
             os.environ.setdefault(key.strip(), value)
 
+def _local_django_secret_key():
+    """Load or create a machine-local Django secret. Never ship a known default."""
+    folder = BASE_DIR / "secrets"
+    keyfile = folder / "django.key"
+    if keyfile.is_file():
+        value = keyfile.read_text(encoding="utf-8").strip()
+        if not value:
+            raise ImproperlyConfigured("本地主钥文件为空。")
+        return value
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        value = secrets.token_urlsafe(64)
+        with NamedTemporaryFile(dir=folder, delete=False, mode="w", encoding="utf-8") as stream:
+            temp = Path(stream.name)
+            stream.write(value)
+        try:
+            os.link(temp, keyfile)
+        except FileExistsError:
+            pass
+        finally:
+            temp.unlink(missing_ok=True)
+        try:
+            os.chmod(keyfile, 0o600)
+        except OSError:
+            pass
+        stored = keyfile.read_text(encoding="utf-8").strip()
+        if not stored:
+            raise ImproperlyConfigured("无法生成本地主钥。")
+        return stored
+    except OSError:
+        # Published hosts may mount the app read-only. Keep a process-local key
+        # instead of refusing to start or shipping a known default.
+        return secrets.token_urlsafe(64)
+
+
 # Existing installations may have encrypted credentials with the environment value.
 # Keep that exact value even when a file is also configured.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+SECRET_KEY_FROM_DEPLOYMENT = bool(SECRET_KEY)
 if not SECRET_KEY:
     secret_key_file = os.environ.get("DJANGO_SECRET_KEY_FILE")
     if secret_key_file:
@@ -38,8 +76,10 @@ if not SECRET_KEY:
             raise ImproperlyConfigured("无法读取 DJANGO_SECRET_KEY_FILE，请检查主钥文件和挂载权限。") from exc
         if not SECRET_KEY.strip():
             raise ImproperlyConfigured("DJANGO_SECRET_KEY_FILE 的主钥文件为空。")
+        SECRET_KEY_FROM_DEPLOYMENT = True
     else:
-        SECRET_KEY = "CHANGE-ME-IN-PRODUCTION"
+        SECRET_KEY = _local_django_secret_key()
+        SECRET_KEY_FROM_DEPLOYMENT = False
 
 DEBUG = False
 
@@ -94,8 +134,9 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
+    "config.csrf.HostedCsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "config.hosted_identity.HostedIdentityMiddleware",
     "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -127,20 +168,54 @@ ASGI_APPLICATION = "config.asgi.application"
 
 # ── 数据库 ────────────────────────────────────────────────
 
-DATABASES = {
-    "default": {
+def _database_from_url(url: str) -> dict:
+    from urllib.parse import unquote, urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise ImproperlyConfigured("DATABASE_URL 必须是 PostgreSQL 连接地址。")
+    return {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("DATABASE_NAME", "weekly_report"),
-        "USER": os.environ.get("DATABASE_USER", "weekly_app"),
-        "PASSWORD": os.environ.get("DATABASE_PASSWORD", ""),
-        "HOST": os.environ.get("DATABASE_HOST", "localhost"),
-        "PORT": os.environ.get("DATABASE_PORT", "5432"),
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
         "CONN_MAX_AGE": 300,
         "OPTIONS": {
             "connect_timeout": 10,
         },
     }
-}
+
+
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {"default": _database_from_url(os.environ["DATABASE_URL"])}
+elif os.environ.get("DATABASE_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("DATABASE_NAME", "weekly_report"),
+            "USER": os.environ.get("DATABASE_USER", "weekly_app"),
+            "PASSWORD": os.environ.get("DATABASE_PASSWORD", ""),
+            "HOST": os.environ["DATABASE_HOST"],
+            "PORT": os.environ.get("DATABASE_PORT", "5432"),
+            "CONN_MAX_AGE": 300,
+            "OPTIONS": {
+                "connect_timeout": 10,
+            },
+        }
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {
+                "timeout": 20,
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=20000;",
+            },
+        }
+    }
 
 # ── 密码哈希 ──────────────────────────────────────────────
 

@@ -9,10 +9,12 @@ from .base import *  # noqa: F403
 
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "api", "*"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "api", "testserver"]
 
-# 自动检测：如果 DATABASE_HOST 存在（Docker 环境），用 PostgreSQL
-if os.environ.get("DATABASE_HOST"):
+# 自动检测：DATABASE_URL 优先，其次 Docker 中的 DATABASE_HOST，否则 SQLite
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {"default": _database_from_url(os.environ["DATABASE_URL"])}  # noqa: F405
+elif os.environ.get("DATABASE_HOST"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",

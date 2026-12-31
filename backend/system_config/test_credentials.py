@@ -71,7 +71,8 @@ def test_env_ciphertext_precedence_and_recovery(settings):
 
 def test_local_wrapping_key_loss_does_not_generate_a_replacement():
     with TemporaryDirectory() as folder:
-        development = SimpleNamespace(SECRET_KEY="CHANGE-ME-IN-PRODUCTION", BASE_DIR=Path(folder),
+        development = SimpleNamespace(SECRET_KEY="generated-local-key", SECRET_KEY_FROM_DEPLOYMENT=False,
+                                      BASE_DIR=Path(folder),
                                       SETTINGS_MODULE="config.settings.development",
                                       DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3"}})
         with patch("system_config.credentials.settings", development):
